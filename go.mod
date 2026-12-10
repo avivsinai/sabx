@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/99designs/keyring v1.2.2
-	github.com/charmbracelet/bubbletea v1.3.10
+	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/moby/moby/api v1.57.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
