@@ -133,7 +133,7 @@ func newHarness(ctx context.Context, t *testing.T) (*harness, error) {
 	}
 
 	req := tc.ContainerRequest{
-		Image:        "lscr.io/linuxserver/sabnzbd:latest",
+		Image:        "docker.io/linuxserver/sabnzbd:5.1.3-ls285@sha256:b41d0e9402e150fe9f913cb5a69888655df6722444a4dd9fbfe44f60c24db077",
 		ExposedPorts: []string{"8080/tcp"},
 		Env: map[string]string{
 			"PUID": "1000",
