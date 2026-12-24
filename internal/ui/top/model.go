@@ -103,7 +103,7 @@ func (m model) View() string {
 		b.WriteString(fmt.Sprintf(" queue: %d items, eta=%s, mbleft=%s\n", len(m.queue.Slots), m.queue.TimeLeft, m.queue.MBLeft))
 		b.WriteString(" -------------------------------------------------------------\n")
 		for _, slot := range m.queue.Slots {
-			b.WriteString(fmt.Sprintf(" %-20s %-8s %-8s %-12s\n", trim(slot.Filename, 20), priorityLabel(slot.Priority), slot.Status, slot.Eta))
+			b.WriteString(fmt.Sprintf(" %-20s %-8s %-8s %-12s\n", trim(slot.Filename, 20), priorityLabel(slot.Priority), slot.Status, slot.TimeLeft))
 		}
 	}
 
