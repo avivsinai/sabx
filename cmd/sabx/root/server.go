@@ -66,9 +66,9 @@ func serverListCmd() *cobra.Command {
 					srv.DisplayName,
 					srv.Host,
 					strconv.Itoa(srv.Port),
-					boolToStr(srv.SSL),
+					boolToStr(bool(srv.SSL)),
 					strconv.Itoa(srv.Connections),
-					boolToStr(srv.Enable),
+					boolToStr(bool(srv.Enable)),
 					strconv.Itoa(srv.Priority),
 				})
 			}
@@ -190,7 +190,7 @@ func serverTestCmd() *cobra.Command {
 				Password:    server.Password,
 				Connections: server.Connections,
 				Timeout:     server.Timeout,
-				SSL:         server.SSL,
+				SSL:         bool(server.SSL),
 				SSLVerify:   server.SSLVerify,
 				SSLCiphers:  server.SSLCiphers,
 			}

@@ -1,7 +1,7 @@
 ---
 name: sabx
 version: 0.1.17
-description: Manage SABnzbd queues, history, NZBs, priorities, limits, RSS feeds, schedules, and server state through sabx.
+description: Manage SABnzbd queues, history, NZBs, priorities, limits, RSS feeds, and server state through sabx.
 metadata:
   short-description: SABnzbd CLI for download automation
   compatibility: claude-code, codex-cli
@@ -22,7 +22,6 @@ sabx queue list
 sabx history list
 sabx server list
 sabx rss list
-sabx schedule list
 ```
 
 Prefer `--json` when another tool will consume the result. Use `--profile NAME`
@@ -30,9 +29,9 @@ only when the user selects a non-active profile.
 
 ## Changes
 
-Resolve the queue item, history item, category, server, feed, or schedule entry
-before changing it. Commands that add an NZB, reorder or delete items, clear
-history, pause or resume processing, change limits, edit feeds/schedules, or
+Resolve the queue item, history item, category, server, or feed before
+changing it. Commands that add an NZB, reorder or delete items, clear
+history, pause or resume processing, change limits, edit feeds, or
 enable/disable servers change SABnzbd state.
 
 - Follow the user's authorization for the concrete change.
@@ -52,7 +51,7 @@ sabx queue item priority NZO_ID 2
 sabx speed limit --rate 10M
 ```
 
-Use the command reference before deletion, RSS, scheduler, server, or
+Use the command reference before deletion, RSS, server, or
 configuration changes.
 
 ## Connection diagnosis

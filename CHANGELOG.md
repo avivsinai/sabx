@@ -8,9 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Fixed
 - Scoop releases publish to `bucket/sabx.json`, where Scoop reads the manifest, instead of the scoop-bucket root.
-- A call that SABnzbd refuses now exits 1 with the SABnzbd message. Before, most changes exited 0 and some printed success: deleting or retrying an unknown item, a config change while the configuration is locked, `config delete --key`. Scripts that relied on exit 0 for an unknown item now fail. `queue purge` with no match still exits 0.
+- A call that SABnzbd refuses now exits 1 with the SABnzbd message. Before, most changes exited 0 and some printed success: deleting or retrying an unknown item, a config change while the configuration is locked. Scripts that relied on exit 0 for an unknown item now fail. `queue purge` with no match still exits 0.
 - `queue item priority` changes the priority. SABnzbd refused every call before, because the item ID and the priority were in the wrong order.
 - `queue item move <id> top|up|down|bottom` moves the item. Before, SABnzbd ignored the request. `move <id> to N` now fails for an unknown item or a position outside the queue.
+- `server list`, `server test` and `categories list` show the configured entries. Before, they found none.
+- `config set <section> --name <item>` changes the named item. Before, it left the item unchanged and created a new one named after each key. A server is found by its name or its display name. Without `--name`, `config set` on `servers`, `rss`, `categories` or `sorters` is now an error.
+- `rss add` creates the feed enabled. The setting is `enable`, not `enabled`.
+- `categories add <name>` without options creates the category, and `--set key=` clears a value. Before, both printed success and changed nothing.
+- `config set --name`, `rss set`, `categories set` and the matching `delete` commands now fail for an unknown item or a section without named items, and `set` fails for an unknown key. Before, `set` created a new item and `delete` printed success. `categories delete` accepts any letter case.
+
+### Removed
+- `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.
+- `config delete --key`. SABnzbd can only delete named items; use `--name`.
 
 ## [0.1.17] - 2026-12-06
 ### Added

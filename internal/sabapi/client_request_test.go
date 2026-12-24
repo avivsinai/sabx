@@ -129,12 +129,16 @@ func TestServerStatsMode(t *testing.T) {
 }
 
 func TestServerConfigsMode(t *testing.T) {
-	body := `{"servers":[{"name":"primary","displayname":"Primary","host":"news.example.com","port":119,"timeout":60,"username":"user","password":"******","connections":10,"ssl":false,"ssl_verify":3,"ssl_ciphers":"","enable":true,"required":false,"optional":false,"retention":0,"expire_date":"","quota":"","usage_at_start":0,"priority":0,"notes":""}]}`
+	body := `{"config":{"servers":[{"name":"news.example.com","displayname":"Primary","host":"news.example.com","port":119,"timeout":60,"username":"user","password":"**********","connections":10,"ssl":1,"ssl_verify":3,"ssl_ciphers":"","enable":1,"required":0,"optional":0,"pipelining_requests":1,"retention":0,"expire_date":"","quota":"","usage_at_start":0,"priority":0,"notes":""}]}}`
 	client, queries := newTestClientWithResponse(t, body)
 	ctx := context.Background()
 
-	if _, err := client.ServerConfigs(ctx); err != nil {
+	servers, err := client.ServerConfigs(ctx)
+	if err != nil {
 		t.Fatalf("ServerConfigs returned error: %v", err)
+	}
+	if len(servers) != 1 || servers[0].DisplayName != "Primary" || !servers[0].SSL || servers[0].Required {
+		t.Fatalf("ServerConfigs = %+v, want the one server with ssl on and required off", servers)
 	}
 
 	q := requireQuery(t, queries)

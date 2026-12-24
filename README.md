@@ -7,10 +7,10 @@
 
 > A batteries-included SABnzbd CLI and automation toolkit inspired by modern OSS CLIs like [`gh`](https://github.com/cli/cli) and [`chezmoi`](https://github.com/twpayne/chezmoi).
 
-`sabx` mirrors the complete SABnzbd surface area—queue control, RSS management, scheduler, configuration, and server administration—in a fast Go binary designed for power users and automation.
+`sabx` mirrors the complete SABnzbd surface area—queue control, RSS management, configuration, and server administration—in a fast Go binary designed for power users and automation.
 
 ## Highlights
-- **Full parity** with SABnzbd REST API: queue history, RSS CRUD, scheduler, server actions, priorities, speed limits, and diagnostics.
+- **Full parity** with SABnzbd REST API: queue history, RSS CRUD, server actions, priorities, speed limits, and diagnostics.
 - **First-class UX**: human-readable tables by default, `--json` for scripting, shell completions, and keyring-backed credential storage.
 - **Agent-friendly**: deterministic output, idempotent commands, and profile-aware configuration ideal for CI/CD or LLM agents.
 
@@ -91,9 +91,6 @@ sabx debug eval-sort "%sn - S%0sE%0e" --job "Example.Show" --json
 sabx rss add TVFeed --url https://example.org/rss --cat tv
 sabx rss run TVFeed
 
-# Update scheduler to pause nightly
-sabx schedule set NightPause --set command=pause --set day=mon-sun --set hour=01 --set min=00
-
 # Launch the live dashboard
 sabx top
 ```
@@ -107,8 +104,8 @@ sabx top
 Run `sabx <command> --help` for details. Key groups mirror the SABnzbd UI:
 - `queue`: add, prioritize, move, purge, and edit job metadata.
 - `history`: filter, delete, and `retry` completed jobs.
-- `rss`, `categories`, `schedule`: full CRUD against named config sections.
-- `config`: generic `get`, `set`, and `delete` for any SABnzbd config section.
+- `rss`, `categories`: full CRUD against named config sections.
+- `config`: `get` and `set` for any SABnzbd config section. `servers`, `rss`, `categories`, and `sorters` hold named items: `set` and `delete` need `--name` with an existing item.
 - `server`: list, inspect stats, connectivity test, disconnect/unblock, restart/shutdown.
 - `postprocess`: pause/resume global PP or cancel specific NZO IDs.
 - `speed`: view current speed (`status`) and adjust the global limit.
@@ -137,7 +134,7 @@ Run `sabx <command> --help` for details. Key groups mirror the SABnzbd UI:
 | Post-Processing | `pause_pp`, `resume_pp`, `cancel_pp` | `postprocess pause|resume|cancel` |
 | Speed Control | `status`, `queue`, `speedlimit`, `set_pause` | `speed status`, `speed limit`, `config set-pause` |
 | Servers | `get_config(section=servers)`, `config`, `disconnect`, `status.unblock_server`, `restart_repair` | `server list|stats|test|disconnect|unblock|restart|repair` |
-| RSS & Schedule | `rss_*`, `schedule_*` | `rss list|add|set|delete|run`, `schedule list|add|set|delete` |
+| RSS | `rss_now`, `get_config`, `set_config`, `del_config` | `rss list|add|set|delete|run` |
 | Config & Keys | `config`, `get_config`, `set_config`, `del_config`, `set_apikey`, `set_nzbkey`, `regenerate_certs`, `create_backup`, `purge_log_files`, `set_config_default` | `config get|set|delete`, `config rotate-api-key|rotate-nzb-key|regenerate-certs|backup|purge-logs|reset-default` |
 | Notifications | `test_email`, `test_pushover`, `test_apprise`, `test_notif`, `test_osd`, `test_windows`, `test_pushbullet`, `test_prowl`, `test_nscript` | `notifications test <type>` |
 | Filesystem & Watchers | `browse`, `watched_now` | `browse`, `watched scan` |
@@ -154,7 +151,7 @@ scripts/run-smoke.sh --base-url http://localhost:8080 --api-key $SAB_API_KEY --o
 
 The script builds `sabx`, runs a curated set of commands (`browse`, `notifications test`, `debug eval-sort`, `status orphans`, `watched scan`, etc.), validates JSON, and writes sanitized outputs to `testdata/smoke/<command>.json` plus an aggregated `report.json`. Review the artifacts before committing to avoid leaking instance-specific secrets.
 
-It then pauses the queue, adds two small NZBs, changes their priority and order, reads the queue back after each change, purges both, and resumes the queue.
+It then pauses the queue, adds two small NZBs, changes their priority and order, reads the queue back after each change, purges both, and resumes the queue. Last, it adds a disabled news server, a category, and an RSS feed, changes each one, reads it back, and deletes it.
 
 ## Development
 ```bash

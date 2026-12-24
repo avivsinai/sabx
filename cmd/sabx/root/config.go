@@ -4,10 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/avivsinai/sabx/internal/sabapi"
 )
 
 func configCmd() *cobra.Command {
@@ -69,6 +72,9 @@ func configSetCmd() *cobra.Command {
 				return errors.New("provide at least one --set key=value pair")
 			}
 			section := args[0]
+			if name == "" && slices.Contains(sabapi.NamedSections, section) {
+				return fmt.Errorf("section %s holds named items; provide --name", section)
+			}
 			app, err := getApp(cmd)
 			if err != nil {
 				return err
@@ -76,6 +82,7 @@ func configSetCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
+			props := map[string]string{}
 			for _, entry := range entries {
 				parts := strings.SplitN(entry, "=", 2)
 				if len(parts) != 2 {
@@ -86,10 +93,19 @@ func configSetCmd() *cobra.Command {
 				if key == "" {
 					return fmt.Errorf("invalid key in --set entry %q", entry)
 				}
+				if name != "" {
+					props[key] = val
+					continue
+				}
 				values := url.Values{}
 				values.Set("keyword", key)
 				values.Add("value", val)
-				if err := app.Client.ConfigSet(ctx, section, name, values); err != nil {
+				if err := app.Client.ConfigSet(ctx, section, "", values); err != nil {
+					return err
+				}
+			}
+			if name != "" {
+				if err := app.Client.ConfigUpdate(ctx, section, name, props); err != nil {
 					return err
 				}
 			}
@@ -102,22 +118,21 @@ func configSetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&name, "name", "", "Named configuration item (RSS feed, server, etc.)")
+	cmd.Flags().StringVar(&name, "name", "", "Existing item to change (required for servers, rss, categories, sorters)")
 	cmd.Flags().StringArrayVar(&entries, "set", nil, "Key=value pairs (repeat for multiple keys)")
 	return cmd
 }
 
 func configDeleteCmd() *cobra.Command {
 	var name string
-	var key string
 	cmd := &cobra.Command{
 		Use:   "delete <section>",
-		Short: jsonShort("Delete a configuration value"),
+		Short: jsonShort("Delete a named configuration item"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			section := args[0]
-			if name == "" && key == "" {
-				return errors.New("provide --key or --name")
+			if name == "" {
+				return errors.New("--name is required")
 			}
 			app, err := getApp(cmd)
 			if err != nil {
@@ -126,23 +141,16 @@ func configDeleteCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
-			if name != "" {
-				if err := app.Client.ConfigDelete(ctx, section, name); err != nil {
-					return err
-				}
-			} else {
-				if err := app.Client.ConfigDelete(ctx, section, key); err != nil {
-					return err
-				}
+			if err := app.Client.ConfigDeleteItem(ctx, section, name); err != nil {
+				return err
 			}
 			if app.Printer.JSON {
-				return app.Printer.Print(map[string]any{"section": section, "name": name, "key": key})
+				return app.Printer.Print(map[string]any{"section": section, "name": name})
 			}
 			return app.Printer.Print("Config deleted")
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "Named configuration entry to delete")
-	cmd.Flags().StringVar(&key, "key", "", "Keyword to delete (for un-named sections)")
+	cmd.Flags().StringVar(&name, "name", "", "Item to delete (servers, rss, categories, sorters)")
 	return cmd
 }
 
