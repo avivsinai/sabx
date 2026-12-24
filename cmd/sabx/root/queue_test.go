@@ -156,6 +156,17 @@ func TestQueuePurgeDeletesDataOnlyWithFlag(t *testing.T) {
 	}
 }
 
+func TestQueuePurgeAcceptsJobsThatFinishBeforeTheDelete(t *testing.T) {
+	sab := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("name") == "delete" {
+			_, _ = io.WriteString(w, `{"status":false,"nzo_ids":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"queue":{"slots":[{"nzo_id":"A","filename":"job"}]}}`)
+	}
+	runQueueCmd(t, sab, queuePurgeCmd(), "--all")
+}
+
 func TestQueueSortSendsKeysSABnzbdAccepts(t *testing.T) {
 	// SABnzbd ignores any other key and still answers status true.
 	accepted := []string{"name", "size", "bytes", "avg_age", "remaining"}

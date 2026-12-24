@@ -329,7 +329,12 @@ func queuePurgeCmd() *cobra.Command {
 			// SABnzbd's own purge action always deletes the data. The ids travel
 			// in the URL, so a long queue needs more than one request.
 			for chunk := range slices.Chunk(ids, 100) {
-				if err := app.Client.QueueDelete(ctx, chunk, deleteData); err != nil {
+				err := app.Client.QueueDelete(ctx, chunk, deleteData)
+				var refused *sabapi.RefusedError
+				if errors.As(err, &refused) && refused.Reason == "" {
+					continue // these jobs left the queue after the read
+				}
+				if err != nil {
 					return err
 				}
 			}
