@@ -487,7 +487,7 @@ func (c *Client) QueueSort(ctx context.Context, sortCrit, direction string) erro
 func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
 	params := url.Values{}
 	if failed {
-		params.Set("failed", "1")
+		params.Set("failed_only", "1")
 	}
 	if limit > 0 {
 		params.Set("limit", fmt.Sprintf("%d", limit))
@@ -512,13 +512,14 @@ type HistoryEnvelope struct {
 
 // HistorySlot describes a history entry.
 type HistorySlot struct {
-	NZOID    string `json:"nzo_id"`
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Category string `json:"category"`
-	StageLog []struct {
-		Stage string `json:"stage"`
-		Log   string `json:"log"`
+	NZOID       string `json:"nzo_id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Category    string `json:"category"`
+	FailMessage string `json:"fail_message"`
+	StageLog    []struct {
+		Name    string   `json:"name"`
+		Actions []string `json:"actions"`
 	} `json:"stage_log"`
 	Completed Stringish `json:"completed"`
 	Bytes     Stringish `json:"bytes"`
@@ -1071,7 +1072,8 @@ func (c *Client) WarningsClear(ctx context.Context) error {
 	return c.call(ctx, "warnings", params, nil)
 }
 
-// ShowLog returns the redacted SABnzbd log bundle.
+// ShowLog returns the SABnzbd log, followed by a copy of sabnzbd.ini. SABnzbd
+// redacts the bundle, but parts of API keys can remain in the copy.
 func (c *Client) ShowLog(ctx context.Context) (string, error) {
 	resp, err := c.do(ctx, "showlog", nil)
 	if err != nil {
