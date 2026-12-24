@@ -83,7 +83,6 @@ func collectCoverage(path string) ([]entry, error) {
 
 	globalExtras := map[combo]string{
 		{mode: "queue", name: "purge"}: "queuePurgeCmd",
-		{mode: "queue", name: "move"}:  "queueItemMoveCmd",
 	}
 
 	ast.Inspect(file, func(n ast.Node) bool {

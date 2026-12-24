@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Fixed
 - Scoop releases publish to `bucket/sabx.json`, where Scoop reads the manifest, instead of the scoop-bucket root.
+- A call that SABnzbd refuses now exits 1 with the SABnzbd message. Before, most changes exited 0 and some printed success: deleting or retrying an unknown item, a config change while the configuration is locked, `config delete --key`. Scripts that relied on exit 0 for an unknown item now fail. `queue purge` with no match still exits 0.
+- `queue item priority` changes the priority. SABnzbd refused every call before, because the item ID and the priority were in the wrong order.
+- `queue item move <id> top|up|down|bottom` moves the item. Before, SABnzbd ignored the request. `move <id> to N` now fails for an unknown item or a position outside the queue.
 
 ## [0.1.17] - 2026-12-06
 ### Added

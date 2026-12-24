@@ -445,7 +445,7 @@ func TestAddLocalFileSendsParams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddLocalFile returned error: %v", err)
 	}
-	if resp == nil || !resp.Success() {
+	if resp == nil || !resp.Status {
 		t.Fatalf("expected successful response, got %+v", resp)
 	}
 
@@ -798,6 +798,38 @@ func TestTestNotificationParsesResultMessage(t *testing.T) {
 	}
 	if result.Message != "invalid configuration" {
 		t.Fatalf("expected message to be propagated, got %q", result.Message)
+	}
+}
+
+func TestRefusedCallReturnsServerMessage(t *testing.T) {
+	ctx := context.Background()
+
+	client, _ := newTestClientWithResponse(t, `{"status":false,"error":"item does not exist"}`)
+	if err := client.HistoryRetry(ctx, "NOPE"); err == nil || !strings.Contains(err.Error(), "item does not exist") {
+		t.Errorf("HistoryRetry error = %v, want the server message", err)
+	}
+
+	client, _ = newTestClientWithResponse(t, `{"status":false,"error":"Configuration locked"}`)
+	if key, err := client.ConfigRotateAPIKey(ctx); err == nil || !strings.Contains(err.Error(), "Configuration locked") {
+		t.Errorf("ConfigRotateAPIKey = %q, %v, want the server message", key, err)
+	}
+}
+
+func TestQueueSetPriority(t *testing.T) {
+	ctx := context.Background()
+
+	client, queries := newTestClientWithResponse(t, `{"position":0}`)
+	if err := client.QueueSetPriority(ctx, "NZ123", 2); err != nil {
+		t.Fatalf("QueueSetPriority returned error: %v", err)
+	}
+	q := requireQuery(t, queries)
+	if id, priority := q.Get("value"), q.Get("value2"); id != "NZ123" || priority != "2" {
+		t.Errorf("sent value=%q value2=%q, want the item ID and then the priority", id, priority)
+	}
+
+	client, _ = newTestClientWithResponse(t, `{"position":-1}`)
+	if err := client.QueueSetPriority(ctx, "NOPE", 2); err == nil {
+		t.Error("QueueSetPriority accepted position -1, want an error for an unknown item")
 	}
 }
 
