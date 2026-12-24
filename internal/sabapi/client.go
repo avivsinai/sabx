@@ -624,7 +624,8 @@ func (c *Client) ConfigGet(ctx context.Context, section, key string) (map[string
 	return resp, nil
 }
 
-// ConfigSet sets configuration values.
+// ConfigSet sets configuration values. In a named section SABnzbd creates the
+// item if the name is unknown; use ConfigUpdate to change an existing item.
 func (c *Client) ConfigSet(ctx context.Context, section, name string, values url.Values) error {
 	params := url.Values{}
 	params.Set("section", section)
@@ -645,6 +646,93 @@ func (c *Client) ConfigDelete(ctx context.Context, section, name string) error {
 	params.Set("section", section)
 	params.Set("keyword", name)
 	return c.call(ctx, "del_config", params, nil)
+}
+
+// NamedSections are the config sections that hold a list of named items.
+var NamedSections = []string{"servers", "rss", "categories", "sorters"}
+
+// ConfigItems returns the items of a named section. SABnzbd nests them as
+// {"config":{"<section>":[...]}}.
+func (c *Client) ConfigItems(ctx context.Context, section string) ([]map[string]any, error) {
+	if !slices.Contains(NamedSections, section) {
+		return nil, fmt.Errorf("config section %q has no named items", section)
+	}
+	params := url.Values{}
+	params.Set("section", section)
+	var resp struct {
+		Config map[string][]map[string]any `json:"config"`
+	}
+	if err := c.call(ctx, "get_config", params, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Config[section], nil
+}
+
+// configItem finds an item by its name, or by the display name that a server
+// also has. Display names are not unique, so one that several servers share is
+// an error.
+func (c *Client) configItem(ctx context.Context, section, name string) (map[string]any, error) {
+	if section == "categories" {
+		name = strings.ToLower(name) // SABnzbd stores category names in lower case.
+	}
+	items, err := c.ConfigItems(ctx, section)
+	if err != nil {
+		return nil, err
+	}
+	var names, matches []string
+	var match map[string]any
+	for _, item := range items {
+		if item["name"] == name {
+			return item, nil
+		}
+		names = append(names, fmt.Sprint(item["name"]))
+		if item["displayname"] == name {
+			match = item
+			matches = append(matches, fmt.Sprint(item["name"]))
+		}
+	}
+	if len(matches) == 1 {
+		return match, nil
+	}
+	if len(matches) > 1 {
+		return nil, fmt.Errorf("%q matches more than one item in %s; use the name: %s", name, section, strings.Join(matches, ", "))
+	}
+	return nil, fmt.Errorf("no item named %q in %s (items: %s)", name, section, strings.Join(names, ", "))
+}
+
+// ConfigUpdate changes keys of an existing item in a named section. SABnzbd
+// itself creates an item for an unknown name and ignores an unknown key.
+func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props map[string]string) error {
+	item, err := c.configItem(ctx, section, name)
+	if err != nil {
+		return err
+	}
+	// An RSS filter action has parameters that are not feed keys.
+	filterAction := section == "rss" && props["filter_action"] != ""
+	// These select the item; SABnzbd would create one named by "keyword".
+	reserved := []string{"section", "name", "keyword"}
+	values := url.Values{}
+	for key, val := range props {
+		if _, ok := item[key]; slices.Contains(reserved, key) || (!ok && !filterAction) {
+			return fmt.Errorf("cannot set %q on %s item %q", key, section, name)
+		}
+		values.Set(key, val)
+	}
+	// SABnzbd resets the usage counter of a server if an update omits its quota.
+	if quota, ok := item["quota"].(string); ok && !values.Has("quota") {
+		values.Set("quota", quota)
+	}
+	return c.ConfigSet(ctx, section, fmt.Sprint(item["name"]), values)
+}
+
+// ConfigDeleteItem deletes an item of a named section. SABnzbd itself reports
+// success for an unknown name.
+func (c *Client) ConfigDeleteItem(ctx context.Context, section, name string) error {
+	item, err := c.configItem(ctx, section, name)
+	if err != nil {
+		return err
+	}
+	return c.ConfigDelete(ctx, section, fmt.Sprint(item["name"]))
 }
 
 // ConfigSetPause schedules SABnzbd to resume after the specified minutes.
@@ -958,21 +1046,6 @@ func (c *Client) RSSNow(ctx context.Context, name string) error {
 	return c.call(ctx, "rss_now", params, nil)
 }
 
-// RSSList fetches RSS config.
-func (c *Client) RSSList(ctx context.Context) (map[string]any, error) {
-	return c.ConfigGet(ctx, "rss", "")
-}
-
-// SchedulerList fetches scheduler entries.
-func (c *Client) SchedulerList(ctx context.Context) (map[string]any, error) {
-	return c.ConfigGet(ctx, "scheduler", "")
-}
-
-// CategoriesList fetches category config.
-func (c *Client) CategoriesList(ctx context.Context) (map[string]any, error) {
-	return c.ConfigGet(ctx, "categories", "")
-}
-
 // AddOptions are common for queue operations.
 type AddOptions struct {
 	Category string
@@ -1209,12 +1282,12 @@ type ServerConfig struct {
 	Username     string  `json:"username"`
 	Password     string  `json:"password"`
 	Connections  int     `json:"connections"`
-	SSL          bool    `json:"ssl"`
+	SSL          Boolish `json:"ssl"`
 	SSLVerify    int     `json:"ssl_verify"`
 	SSLCiphers   string  `json:"ssl_ciphers"`
-	Enable       bool    `json:"enable"`
-	Required     bool    `json:"required"`
-	Optional     bool    `json:"optional"`
+	Enable       Boolish `json:"enable"`
+	Required     Boolish `json:"required"`
+	Optional     Boolish `json:"optional"`
 	Retention    int     `json:"retention"`
 	ExpireDate   string  `json:"expire_date"`
 	Quota        string  `json:"quota"`
@@ -1224,7 +1297,9 @@ type ServerConfig struct {
 }
 
 type serverConfigsEnvelope struct {
-	Servers []ServerConfig `json:"servers"`
+	Config struct {
+		Servers []ServerConfig `json:"servers"`
+	} `json:"config"`
 }
 
 // ServerConfigs returns the configured news servers.
@@ -1236,7 +1311,7 @@ func (c *Client) ServerConfigs(ctx context.Context) ([]ServerConfig, error) {
 	if err := c.call(ctx, "get_config", params, &env); err != nil {
 		return nil, err
 	}
-	return env.Servers, nil
+	return env.Config.Servers, nil
 }
 
 // Disconnect forces a temporary disconnect from all servers.

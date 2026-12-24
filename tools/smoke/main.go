@@ -7,12 +7,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/avivsinai/sabx/internal/sabapi"
 )
 
 type smokeCommand struct {
@@ -174,10 +177,20 @@ func main() {
 		}
 	}
 
+	readback := func(name string) func(args ...string) commandReport {
+		return func(args ...string) commandReport {
+			return runSmokeCommand(binPath, *baseURL, *apiKey, *timeout, smokeCommand{Name: name, Args: args})
+		}
+	}
 	if report.Failures == 0 {
-		res := smokeQueue(func(args ...string) commandReport {
-			return runSmokeCommand(binPath, *baseURL, *apiKey, *timeout, smokeCommand{Name: "queue-readback", Args: args})
-		})
+		res := smokeQueue(readback("queue-readback"))
+		report.Commands = append(report.Commands, res)
+		if res.ExitCode != 0 {
+			report.Failures++
+		}
+	}
+	if report.Failures == 0 {
+		res := smokeNamedConfig(readback("named-config-readback"), *baseURL, *apiKey)
 		report.Commands = append(report.Commands, res)
 		if res.ExitCode != 0 {
 			report.Failures++
@@ -323,6 +336,120 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 		}
 	}
 	return res
+}
+
+// smokeNamedConfig changes one server, category and feed, and reads the section
+// back with its list command after each change. It returns the last command,
+// marked as failed if a check failed.
+func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey string) commandReport {
+	fail := func(err error) commandReport {
+		return commandReport{Name: "named-config-readback", ExitCode: -1, Err: err.Error()}
+	}
+
+	// sabx has no command to add a server. The server is disabled, so SABnzbd
+	// does not connect to it.
+	client, err := sabapi.NewClient(baseURL, apiKey)
+	if err != nil {
+		return fail(err)
+	}
+	server := url.Values{"displayname": {"Sabx Smoke"}, "host": {"old.invalid"}, "enable": {"0"}, "quota": {"10G"}}
+	if err := client.ConfigSet(context.Background(), "servers", "sabx-smoke", server); err != nil {
+		return fail(err)
+	}
+
+	// Names that the lists had before the run.
+	known := map[string]bool{}
+	for _, list := range []string{"server list", "categories list", "rss list"} {
+		res := run(strings.Fields(list)...)
+		items, err := listedItems(res.Stdout)
+		if err != nil {
+			return fail(fmt.Errorf("%s: %w", list, err))
+		}
+		for _, item := range items {
+			if item["name"] != "sabx-smoke" {
+				known[fmt.Sprint(list, item["name"])] = true
+			}
+		}
+	}
+
+	const configSet = "config set servers --name sabx-smoke --set "
+	steps := []struct {
+		args    string
+		list    string
+		field   string
+		want    string // the new items in the list, with their field
+		refused bool
+	}{
+		{args: configSet + "host=new.invalid", list: "server list", field: "host", want: "sabx-smoke=new.invalid"},
+		// SABnzbd resets usage_at_start if the second command omits the quota.
+		{args: configSet + "usage_at_start=5", list: "server list", field: "usage_at_start", want: "sabx-smoke=5"},
+		{args: configSet + "host=old.invalid", list: "server list", field: "usage_at_start", want: "sabx-smoke=5"},
+		{args: "config set servers --name sabx-typo --set host=new.invalid", list: "server list", field: "host", want: "sabx-smoke=old.invalid", refused: true},
+		{args: "schedule list", list: "server list", field: "host", want: "sabx-smoke=old.invalid", refused: true},
+		{args: "config delete servers --name sabx-smoke", list: "server list", field: "host"},
+
+		{args: "categories add sabx-smoke --dir sabx-smoke", list: "categories list", field: "dir", want: "sabx-smoke=sabx-smoke"},
+		{args: "categories set sabx-smoke --set dir=", list: "categories list", field: "dir", want: "sabx-smoke="},
+		{args: "categories delete sabx-smoke", list: "categories list", field: "dir"},
+
+		{args: "rss add sabx-smoke --url https://sabx.invalid/rss", list: "rss list", field: "enabled", want: "sabx-smoke=true"},
+		{args: "rss set sabx-smoke --set enable=0", list: "rss list", field: "enabled", want: "sabx-smoke=false"},
+		{args: "rss delete sabx-smoke", list: "rss list", field: "enabled"},
+	}
+
+	var res commandReport
+	for _, step := range steps {
+		res = run(strings.Fields(step.args)...)
+		if step.refused != (res.ExitCode != 0) {
+			res.Err = fmt.Sprintf("%s: exit %d, want a refusal: %v", step.args, res.ExitCode, step.refused)
+			res.ExitCode = -1
+			return res
+		}
+		items, err := listedItems(run(strings.Fields(step.list)...).Stdout)
+		if err != nil {
+			return fail(fmt.Errorf("%s: %w", step.list, err))
+		}
+		var got []string
+		for _, item := range items {
+			if !known[fmt.Sprint(step.list, item["name"])] {
+				got = append(got, fmt.Sprintf("%v=%v", item["name"], item[step.field]))
+			}
+		}
+		if strings.Join(got, " ") != step.want {
+			res.Err = fmt.Sprintf("%s: %s shows %q, want %q", step.args, step.list, strings.Join(got, " "), step.want)
+			res.ExitCode = -1
+			return res
+		}
+	}
+	return res
+}
+
+// listedItems returns the named items in the JSON output of a list command.
+func listedItems(stdout string) ([]map[string]any, error) {
+	var decoded any
+	if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+		return nil, err
+	}
+	var items []map[string]any
+	var collect func(value any)
+	collect = func(value any) {
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				collect(item)
+			}
+		case map[string]any:
+			if _, ok := v["name"]; ok {
+				items = append(items, v)
+				return
+			}
+			for _, nested := range v {
+				collect(nested)
+			}
+		}
+	}
+	collect(decoded)
+	return items, nil
 }
 
 func resolveBinary(userPath string) (string, func(), error) {

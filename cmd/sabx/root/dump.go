@@ -37,7 +37,7 @@ func dumpConfigCmd() *cobra.Command {
 			}
 
 			if len(sections) == 0 {
-				sections = []string{"misc", "servers", "rss", "categories", "scheduler"}
+				sections = []string{"misc", "servers", "rss", "categories"}
 			}
 
 			result := map[string]any{}

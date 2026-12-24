@@ -156,7 +156,7 @@ sabx rss list                     # List all feeds
 sabx rss add <name> --url <url>   # Add feed
 sabx rss add <name> --url <url> --cat tv --priority 1
 sabx rss set <name> --set uri=<new-url>
-sabx rss set <name> --set enabled=1
+sabx rss set <name> --set enable=0
 sabx rss delete <name>            # Delete feed
 sabx rss run <name>               # Manually run specific feed
 sabx rss run                      # Run all feeds
@@ -169,18 +169,8 @@ sabx categories list              # List categories
 sabx categories add <name>        # Add category
 sabx categories add <name> --dir /path --script pp.sh
 sabx categories set <name> --set dir=/new/path
+sabx categories set <name> --set dir=   # Clear a value
 sabx categories delete <name>     # Delete category
-```
-
-## Scheduler
-
-```bash
-sabx schedule list                # List scheduled tasks
-sabx schedule add <name> --set command=<cmd> --set day=<days> --set hour=<HH> --set min=<MM>
-# Commands: pause, resume, speedlimit, scan_folder, etc.
-# Days: daily, weekdays, mon, tue, wed, thu, fri, sat, sun, mon-fri, etc.
-sabx schedule set <name> --set hour=02
-sabx schedule delete <name>       # Delete task
 ```
 
 ## Configuration
@@ -191,9 +181,14 @@ sabx config get misc              # General settings
 sabx config get servers           # Server configs
 sabx config get <section> --key <keyword>  # Get specific key
 sabx config set <section> --set key=value
-sabx config set <section> --name <item> --set key=value  # Named item
-sabx config delete <section> --key <keyword>   # Delete by keyword
-sabx config delete <section> --name <itemname> # Delete named item
+
+# servers, rss, categories and sorters hold named items: --name is required and
+# must be an existing item. sabx cannot add a server.
+sabx config set servers --name <item> --set host=news.example.com
+sabx config delete servers --name <item>
+
+# sabx cannot change schedules. Read them with:
+sabx config get misc --key schedlines
 
 # Special config operations
 sabx config rotate-api-key        # Generate new API key

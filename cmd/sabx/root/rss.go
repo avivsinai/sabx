@@ -1,15 +1,12 @@
 package root
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/avivsinai/sabx/internal/cobraext"
 )
 
 func rssCmd() *cobra.Command {
@@ -38,11 +35,11 @@ func rssListCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
-			payload, err := app.Client.RSSList(ctx)
+			items, err := app.Client.ConfigItems(ctx, "rss")
 			if err != nil {
 				return err
 			}
-			feeds := parseRSSFeeds(payload)
+			feeds := parseRSSFeeds(items)
 			if app.Printer.JSON {
 				return app.Printer.Print(feeds)
 			}
@@ -82,18 +79,17 @@ func rssAddCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
-			props := map[string]string{
-				"uri": urlStr,
-			}
+			values := url.Values{}
+			values.Set("uri", urlStr)
 			if category != "" {
-				props["cat"] = category
+				values.Set("cat", category)
 			}
 			if priority != "" {
-				props["priority"] = priority
+				values.Set("priority", priority)
 			}
-			props["enabled"] = boolToFlag(enabled)
+			values.Set("enable", boolToFlag(enabled))
 
-			if err := applyRSSProperties(ctx, app, name, props); err != nil {
+			if err := app.Client.ConfigSet(ctx, "rss", name, values); err != nil {
 				return err
 			}
 			return app.Printer.Print(fmt.Sprintf("RSS feed %s created", name))
@@ -134,7 +130,7 @@ func rssSetCmd() *cobra.Command {
 				props[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
 			}
 
-			if err := applyRSSProperties(ctx, app, name, props); err != nil {
+			if err := app.Client.ConfigUpdate(ctx, "rss", name, props); err != nil {
 				return err
 			}
 
@@ -145,7 +141,7 @@ func rssSetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringArrayVar(&entries, "set", nil, "Key=value pairs to set (uri, cat, priority, enabled, etc.)")
+	cmd.Flags().StringArrayVar(&entries, "set", nil, "Key=value pairs to set (uri, cat, pp, script, priority, enable)")
 	return cmd
 }
 
@@ -162,7 +158,7 @@ func rssDeleteCmd() *cobra.Command {
 			}
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
-			if err := app.Client.ConfigDelete(ctx, "rss", name); err != nil {
+			if err := app.Client.ConfigDeleteItem(ctx, "rss", name); err != nil {
 				return err
 			}
 			return app.Printer.Print("RSS feed deleted")
@@ -209,22 +205,10 @@ type rssFeed struct {
 	Raw      map[string]string `json:"raw"`
 }
 
-func parseRSSFeeds(m map[string]any) []rssFeed {
-	// SABnzbd returns RSS config as: {"config": {"rss": [...]}}
-	config, ok := m["config"].(map[string]any)
-	if !ok {
-		return []rssFeed{}
-	}
-
-	rssList, ok := config["rss"].([]any)
-	if !ok {
-		return []rssFeed{}
-	}
-
-	feeds := make([]rssFeed, 0, len(rssList))
-	for _, item := range rssList {
-		feed := rssFeedFrom("", item)
-		feeds = append(feeds, feed)
+func parseRSSFeeds(items []map[string]any) []rssFeed {
+	feeds := make([]rssFeed, 0, len(items))
+	for _, item := range items {
+		feeds = append(feeds, rssFeedFrom("", item))
 	}
 	return feeds
 }
@@ -274,32 +258,6 @@ func rssFeedFrom(defaultName string, payload any) rssFeed {
 		}
 	}
 	return feed
-}
-
-func extractValueMap(m map[string]any) map[string]any {
-	if value, ok := m["value"]; ok {
-		if asMap, ok := value.(map[string]any); ok {
-			return asMap
-		}
-	}
-	return m
-}
-
-func applyRSSProperties(ctx context.Context, app *cobraext.App, name string, props map[string]string) error {
-	values := url.Values{}
-	for key, val := range props {
-		if val == "" {
-			continue
-		}
-		values.Set(key, val)
-	}
-	if len(values) == 0 {
-		return nil
-	}
-	if err := app.Client.ConfigSet(ctx, "rss", name, values); err != nil {
-		return err
-	}
-	return nil
 }
 
 func boolToFlag(v bool) string {

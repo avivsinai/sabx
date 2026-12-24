@@ -77,7 +77,7 @@ go run ./cmd/sabx --profile home status
 ## Code Style and Contribution Notes
 
 - Use standard Go formatting with `gofmt`.
-- Prefer descriptive function names mirroring SABnzbd operations such as `QueueSetPriority` or `RSSList`.
+- Prefer descriptive function names mirroring SABnzbd operations such as `QueueSetPriority` or `RSSNow`.
 - Keep commits focused and imperative.
 - User-facing CLI changes should include testing evidence and CLI output examples when useful.
 
