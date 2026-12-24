@@ -205,7 +205,6 @@ type QueueResponse struct {
 	SizeMB     string      `json:"mb"`
 	MBLeft     string      `json:"mbleft"`
 	TimeLeft   string      `json:"timeleft"`
-	Eta        string      `json:"eta"`
 }
 
 // QueueEnvelope is used for decoding the JSON container.
@@ -226,7 +225,6 @@ type QueueSlot struct {
 	Priority   string `json:"priority"`
 	Category   string `json:"cat"`
 	Script     string `json:"script"`
-	Eta        string `json:"eta"`
 	TimeLeft   string `json:"timeleft"`
 	StageLog   []struct {
 		Stage string `json:"stage"`
