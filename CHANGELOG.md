@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `queue item priority` changes the priority. SABnzbd refused every call before, because the item ID and the priority were in the wrong order.
 - `queue item move <id> top|up|down|bottom` moves the item. Before, SABnzbd ignored the request. `move <id> to N` now fails for an unknown item or a position outside the queue.
 - `history list --failed` lists only failed items. Before, SABnzbd ignored the filter and the list also held completed items.
-- `history list` shows why an item failed: a `Failure` column in the table and `fail_message` in `--json`. In `--json`, `stage_log` entries are now `name` and `actions`; the old `stage` and `log` were always empty. `dump state` changes in the same way.
-- `logs list` and `logs tail` show only log lines. Before, the last lines were from the copy of sabnzbd.ini that SABnzbd appends to the log, so `logs tail` showed settings and not the log, and parts of API keys could appear. Use `dump config` for the settings.
+- `history list` shows why an item failed: a `Failure` column in the table and `fail_message` in `--json`. In `--json`, `stage_log` entries are now `name` and `actions`; the old `stage` and `log` were always empty. The `Source` stage is left out, because its URL can hold the API key of an indexer. `dump state` changes in the same way.
+- `logs list` and `logs tail` leave out the copy of sabnzbd.ini that SABnzbd appends to the log. Before, the last lines were from that copy, so `logs tail` showed settings and not the log, and parts of API keys could appear. Use `dump config` for the settings.
 - `logs tail --follow` prints every new line, also when more than `--lines` arrive between two polls. It polls every 10 s, not every 2 s, because each poll downloads the whole log; `--interval` changes this.
 
 ## [0.1.17] - 2026-12-06

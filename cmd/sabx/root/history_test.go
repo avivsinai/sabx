@@ -21,7 +21,10 @@ func TestHistoryListFailedShowsOnlyFailedItemsWithReason(t *testing.T) {
 		slots := []map[string]any{{
 			"nzo_id": "bad", "name": "Bad", "status": "Failed", "completed": 1793039228,
 			"fail_message": "Unpacking failed, disk full",
-			"stage_log":    []map[string]any{{"name": "Unpack", "actions": []string{"disk full"}}},
+			"stage_log": []map[string]any{
+				{"name": "Source", "actions": []string{"https://indexer.example/api?t=get&apikey=secret"}},
+				{"name": "Unpack", "actions": []string{"disk full"}},
+			},
 		}}
 		if r.URL.Query().Get("failed_only") != "1" {
 			slots = append(slots, map[string]any{"nzo_id": "good", "name": "Good", "status": "Completed"})
@@ -52,6 +55,9 @@ func TestHistoryListFailedShowsOnlyFailedItemsWithReason(t *testing.T) {
 		}
 		if asJSON && !strings.Contains(got, `"name": "Unpack"`) {
 			t.Errorf("stage name is missing:\n%s", got)
+		}
+		if strings.Contains(got, "apikey=secret") {
+			t.Errorf("json=%v: the indexer API key in the source URL is printed:\n%s", asJSON, got)
 		}
 	}
 }
