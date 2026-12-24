@@ -151,7 +151,7 @@ scripts/run-smoke.sh --base-url http://localhost:8080 --api-key $SAB_API_KEY --o
 
 The script builds `sabx`, runs a curated set of commands (`browse`, `notifications test`, `debug eval-sort`, `status orphans`, `watched scan`, etc.), validates JSON, and writes sanitized outputs to `testdata/smoke/<command>.json` plus an aggregated `report.json`. Review the artifacts before committing to avoid leaking instance-specific secrets.
 
-It then pauses the queue, adds two small NZBs, changes their priority and order, reads the queue back after each change, purges both, and resumes the queue. Last, it adds a disabled news server, a category, and an RSS feed, changes each one, reads it back, and deletes it.
+It then pauses the queue, adds two small NZBs, changes their priority and order, reads the queue back after each change, purges one job without and one with its data, checks which job folder is left, deletes that folder, and resumes the queue. Last, it adds a disabled news server, a category, and an RSS feed, changes each one, reads it back, and deletes it.
 
 ## Development
 ```bash

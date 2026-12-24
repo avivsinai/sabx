@@ -205,7 +205,6 @@ type QueueResponse struct {
 	SizeMB     string      `json:"mb"`
 	MBLeft     string      `json:"mbleft"`
 	TimeLeft   string      `json:"timeleft"`
-	Eta        string      `json:"eta"`
 }
 
 // QueueEnvelope is used for decoding the JSON container.
@@ -226,7 +225,6 @@ type QueueSlot struct {
 	Priority   string `json:"priority"`
 	Category   string `json:"cat"`
 	Script     string `json:"script"`
-	Eta        string `json:"eta"`
 	TimeLeft   string `json:"timeleft"`
 	StageLog   []struct {
 		Stage string `json:"stage"`
@@ -484,11 +482,12 @@ func (c *Client) QueueSort(ctx context.Context, sortCrit, direction string) erro
 	return c.QueueAction(ctx, "sort", params)
 }
 
-// History fetches SAB history.
+// History fetches SAB history. It drops the "Source" stage: for a job added by
+// URL that stage is the full URL, which usually holds the indexer's API key.
 func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
 	params := url.Values{}
 	if failed {
-		params.Set("failed", "1")
+		params.Set("failed_only", "1")
 	}
 	if limit > 0 {
 		params.Set("limit", fmt.Sprintf("%d", limit))
@@ -497,6 +496,10 @@ func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryR
 	var resp HistoryEnvelope
 	if err := c.call(ctx, "history", params, &resp); err != nil {
 		return nil, err
+	}
+	for i := range resp.History.Slots {
+		slot := &resp.History.Slots[i]
+		slot.StageLog = slices.DeleteFunc(slot.StageLog, func(s HistoryStage) bool { return s.Name == "Source" })
 	}
 	return &resp.History, nil
 }
@@ -511,19 +514,23 @@ type HistoryEnvelope struct {
 	History HistoryResponse `json:"history"`
 }
 
+// HistoryStage describes one processing stage of a history entry.
+type HistoryStage struct {
+	Name    string   `json:"name"`
+	Actions []string `json:"actions"`
+}
+
 // HistorySlot describes a history entry.
 type HistorySlot struct {
-	NZOID    string `json:"nzo_id"`
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Category string `json:"category"`
-	StageLog []struct {
-		Stage string `json:"stage"`
-		Log   string `json:"log"`
-	} `json:"stage_log"`
-	Completed Stringish `json:"completed"`
-	Bytes     Stringish `json:"bytes"`
-	Storage   string    `json:"storage"`
+	NZOID       string         `json:"nzo_id"`
+	Name        string         `json:"name"`
+	Status      string         `json:"status"`
+	Category    string         `json:"category"`
+	FailMessage string         `json:"fail_message"`
+	StageLog    []HistoryStage `json:"stage_log"`
+	Completed   Stringish      `json:"completed"`
+	Bytes       Stringish      `json:"bytes"`
+	Storage     string         `json:"storage"`
 }
 
 // DeleteHistory removes items from history.
@@ -1145,7 +1152,8 @@ func (c *Client) WarningsClear(ctx context.Context) error {
 	return c.call(ctx, "warnings", params, nil)
 }
 
-// ShowLog returns the redacted SABnzbd log bundle.
+// ShowLog returns the SABnzbd log, followed by a copy of sabnzbd.ini. SABnzbd
+// redacts the bundle, but parts of API keys can remain in the copy.
 func (c *Client) ShowLog(ctx context.Context) (string, error) {
 	resp, err := c.do(ctx, "showlog", nil)
 	if err != nil {

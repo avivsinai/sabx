@@ -59,10 +59,10 @@ func historyListCmd() *cobra.Command {
 				return app.Printer.Print(slots)
 			}
 
-			headers := []string{"ID", "Name", "Status", "Category"}
+			headers := []string{"ID", "Name", "Status", "Category", "Failure"}
 			rows := make([][]string, 0, len(slots))
 			for _, slot := range slots {
-				rows = append(rows, []string{slot.NZOID, slot.Name, slot.Status, slot.Category})
+				rows = append(rows, []string{slot.NZOID, slot.Name, slot.Status, slot.Category, slot.FailMessage})
 			}
 			if err := app.Printer.Table(headers, rows); err != nil {
 				return err

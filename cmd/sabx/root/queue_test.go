@@ -3,6 +3,7 @@ package root
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/avivsinai/sabx/internal/cobraext"
 	"github.com/avivsinai/sabx/internal/output"
@@ -71,5 +74,122 @@ func TestQueueItemMove(t *testing.T) {
 		if got := strings.Join(queue, ""); got != tc.want || (err != nil) != tc.wantErr {
 			t.Errorf("move %s: queue = %s, error = %v; want queue = %s, error = %v", tc.args, got, err, tc.want, tc.wantErr)
 		}
+	}
+}
+
+// runQueueCmd runs cmd against a SABnzbd stand-in and returns the text output.
+func runQueueCmd(t *testing.T, sab http.HandlerFunc, cmd *cobra.Command, args ...string) string {
+	t.Helper()
+	server := httptest.NewServer(sab)
+	defer server.Close()
+	client, err := sabapi.NewClient(server.URL, "apikey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd.SetArgs(args)
+	app := &cobraext.App{Client: client, Printer: &output.Printer{Out: &out, Err: io.Discard}}
+	if err := cmd.ExecuteContext(cobraext.WithApp(context.Background(), app)); err != nil {
+		t.Fatalf("%s %v: %v", cmd.Name(), args, err)
+	}
+	return out.String()
+}
+
+func TestQueuePurgeDeletesDataOnlyWithFlag(t *testing.T) {
+	tests := []struct {
+		args       []string
+		wantQueued int
+		wantData   int
+	}{
+		{args: []string{"--all"}, wantQueued: 0, wantData: 250},
+		{args: []string{"--all", "--with-data"}, wantQueued: 0, wantData: 0},
+		{args: []string{"--search", "job-24"}, wantQueued: 239, wantData: 250},
+		{args: []string{"--search", "job-24", "--with-data"}, wantQueued: 239, wantData: 239},
+		{args: []string{"--search", "no such job", "--with-data"}, wantQueued: 250, wantData: 250},
+	}
+
+	for _, tc := range tests {
+		queued, data := map[string]bool{}, map[string]bool{}
+		for i := range 250 {
+			id := fmt.Sprintf("job-%d", i)
+			queued[id], data[id] = true, true
+		}
+		// Like SABnzbd, name=purge ignores del_files and always deletes the data.
+		sab := func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			var matched []string
+			if q.Get("name") == "delete" {
+				matched = strings.Split(q.Get("value"), ",")
+			} else {
+				for id := range queued {
+					if strings.Contains(id, q.Get("search")) {
+						matched = append(matched, id)
+					}
+				}
+			}
+			if q.Get("name") == "" {
+				slots := []map[string]string{}
+				for _, id := range matched {
+					slots = append(slots, map[string]string{"nzo_id": id, "filename": id})
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"queue": map[string]any{"slots": slots}})
+				return
+			}
+			removed := 0
+			for _, id := range matched {
+				if !queued[id] {
+					continue
+				}
+				removed++
+				delete(queued, id)
+				if q.Get("name") == "purge" || q.Get("del_files") == "1" {
+					delete(data, id)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": removed > 0})
+		}
+
+		runQueueCmd(t, sab, queuePurgeCmd(), tc.args...)
+		if len(queued) != tc.wantQueued || len(data) != tc.wantData {
+			t.Errorf("purge %v: %d jobs queued, %d with data on disk; want %d and %d", tc.args, len(queued), len(data), tc.wantQueued, tc.wantData)
+		}
+	}
+}
+
+func TestQueuePurgeAcceptsJobsThatFinishBeforeTheDelete(t *testing.T) {
+	sab := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("name") == "delete" {
+			_, _ = io.WriteString(w, `{"status":false,"nzo_ids":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"queue":{"slots":[{"nzo_id":"A","filename":"job"}]}}`)
+	}
+	runQueueCmd(t, sab, queuePurgeCmd(), "--all")
+}
+
+func TestQueueSortSendsKeysSABnzbdAccepts(t *testing.T) {
+	// SABnzbd ignores any other key and still answers status true.
+	accepted := []string{"name", "size", "bytes", "avg_age", "remaining"}
+	for _, criteria := range []string{"name", "age", "size", "eta"} {
+		var key string
+		runQueueCmd(t, func(w http.ResponseWriter, r *http.Request) {
+			key = r.URL.Query().Get("sort")
+			_, _ = io.WriteString(w, `{"status":true}`)
+		}, queueSortCmd(), criteria)
+		if !slices.Contains(accepted, key) {
+			t.Errorf("sort %s sent sort=%q, want one of %v", criteria, key, accepted)
+		}
+	}
+}
+
+func TestQueueShowsTimeLeftAsETA(t *testing.T) {
+	sab := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"queue":{"slots":[{"nzo_id":"A","filename":"job","timeleft":"1:02:03"}]}}`)
+	}
+	if out := runQueueCmd(t, sab, queueListCmd()); !strings.Contains(out, "1:02:03") {
+		t.Errorf("queue list does not show the time left:\n%s", out)
+	}
+	if out := runQueueCmd(t, sab, queueItemShowCmd(), "A"); !strings.Contains(out, "ETA: 1:02:03") {
+		t.Errorf("queue item show does not show the time left:\n%s", out)
 	}
 }

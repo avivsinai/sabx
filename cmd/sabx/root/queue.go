@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,7 +85,7 @@ func queueListCmd() *cobra.Command {
 					slot.Filename,
 					slot.Status,
 					fmt.Sprintf("%s/%s", slot.MB, slot.MBLeft),
-					slot.Eta,
+					slot.TimeLeft,
 					priorityLabel(slot.Priority),
 				})
 			}
@@ -308,7 +307,7 @@ func queuePurgeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "purge",
 		Short: jsonShort("Purge queue entries"),
-		Long:  appendJSONLong("Deletes queue items by filter or entirely. Use --delete-data to remove downloaded files."),
+		Long:  appendJSONLong("Deletes queue items by filter or entirely. Partial downloads stay in the incomplete folder as orphaned jobs unless you add --with-data."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !purgeAll && strings.TrimSpace(search) == "" {
 				return errors.New("provide --all to purge everything or --search to filter items")
@@ -319,21 +318,27 @@ func queuePurgeCmd() *cobra.Command {
 			}
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
-			params := url.Values{}
-			// Note: when purgeAll is true, no additional params required;
-			// SAB interprets empty purge as full purge
-			if search != "" {
-				params.Set("search", search)
+			queue, err := app.Client.Queue(ctx, 0, 0, search)
+			if err != nil {
+				return err
 			}
-			if deleteData {
-				params.Set("del_files", "1")
+			ids := make([]string, 0, len(queue.Slots))
+			for _, slot := range queue.Slots {
+				ids = append(ids, slot.NZOID)
 			}
-			err = app.Client.QueueAction(ctx, "purge", params)
-			var refused *sabapi.RefusedError
-			if errors.As(err, &refused) && refused.Reason == "" {
-				return nil // nothing matched, so nothing is left to purge
+			// SABnzbd's own purge action always deletes the data. The ids travel
+			// in the URL, so a long queue needs more than one request.
+			for chunk := range slices.Chunk(ids, 100) {
+				err := app.Client.QueueDelete(ctx, chunk, deleteData)
+				var refused *sabapi.RefusedError
+				if errors.As(err, &refused) && refused.Reason == "" {
+					continue // these jobs left the queue after the read
+				}
+				if err != nil {
+					return err
+				}
 			}
-			return err
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&purgeAll, "all", false, "Purge every queue entry")
@@ -436,7 +441,7 @@ func queueItemShowCmd() *cobra.Command {
 			}
 
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s\nCategory: %s\nPriority: %s\nStatus: %s\nMB: %s\nMB Left: %s\nETA: %s", slot.Filename, slot.Category, priorityLabel(slot.Priority), slot.Status, slot.MB, slot.MBLeft, slot.Eta)
+			fmt.Fprintf(&b, "%s\nCategory: %s\nPriority: %s\nStatus: %s\nMB: %s\nMB Left: %s\nETA: %s", slot.Filename, slot.Category, priorityLabel(slot.Priority), slot.Status, slot.MB, slot.MBLeft, slot.TimeLeft)
 			if len(slot.StageLog) > 0 {
 				b.WriteString("\nStages:")
 				for _, entry := range slot.StageLog {
@@ -878,7 +883,7 @@ func queueSortCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sort <name|age|size|eta>",
 		Short: jsonShort("Sort the queue"),
-		Long:  appendJSONLong("Sorts SABnzbd's queue by the requested column."),
+		Long:  appendJSONLong("Sorts SABnzbd's queue by the requested column. SABnzbd has no sort by time: eta sorts by the share of each job that is left to download."),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			criteria := args[0]
@@ -886,7 +891,7 @@ func queueSortCmd() *cobra.Command {
 				"name": "name",
 				"age":  "avg_age",
 				"size": "size",
-				"eta":  "eta",
+				"eta":  "remaining",
 			}[criteria]
 			if !ok {
 				return errors.New("unsupported sort criteria")

@@ -28,9 +28,10 @@ Add options: `--cat`, `--priority`, `--script`, `--password`, `--name`
 ```bash
 sabx queue pause                  # Pause all
 sabx queue resume                 # Resume all
-sabx queue purge --all            # Remove all items
-sabx queue purge --search "term"  # Remove matching items
-sabx queue sort <name|age|size|eta>  # Sort queue
+sabx queue purge --all            # Remove all items, keep partial downloads as orphans
+sabx queue purge --search "term"  # Remove matching items, keep partial downloads as orphans
+sabx queue purge --all --with-data   # Remove all items and their downloaded data
+sabx queue sort <name|age|size|eta>  # Sort queue (eta = share left to download)
 sabx queue sort name --desc       # Sort descending
 ```
 
@@ -79,7 +80,7 @@ sabx queue complete-action none          # Clear completion action
 ```bash
 sabx history list                 # Recent history
 sabx history list --limit 50      # More items
-sabx history list --failed        # Failed only
+sabx history list --failed        # Failed only, with the failure reason
 sabx history list --completed     # Completed only
 sabx history retry <nzo-id>       # Retry failed download
 sabx history retry --all          # Retry all failed
@@ -108,7 +109,7 @@ sabx warnings clear               # Clear warnings
 sabx logs list                    # Recent log entries
 sabx logs list --lines 100        # More lines
 sabx logs tail                    # Last entries
-sabx logs tail --follow           # Stream live
+sabx logs tail --follow           # Poll for new lines (every 10s; each poll downloads the whole log)
 
 sabx doctor                       # Connectivity & health checks
 ```

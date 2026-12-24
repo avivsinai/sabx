@@ -30,17 +30,18 @@ func logsListCmd() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"show"},
 		Short:   jsonShort("List log lines (optionally limited)"),
-		Long:    appendJSONLong("Fetches SABnzbd's sanitized log output. Combine with --lines to constrain results."),
+		Long:    appendJSONLong("Fetches SABnzbd's sanitized log output, without the copy of sabnzbd.ini that SABnzbd appends to it. Combine with --lines to constrain results."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
 			if err != nil {
 				return err
 			}
 
-			lines, _, err := fetchLogTail(cmd.Context(), app.Client, limit)
+			lines, err := fetchLogLines(cmd.Context(), app.Client)
 			if err != nil {
 				return err
 			}
+			lines = lastLines(lines, limit)
 
 			if app.Printer.JSON {
 				return app.Printer.Print(map[string]any{
@@ -62,7 +63,7 @@ func logsTailCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tail",
 		Short: jsonShort("Tail the end of the log"),
-		Long:  appendJSONLong("Streams the most recent SABnzbd log lines. When --follow is enabled, disable --json to avoid incompatible streaming output."),
+		Long:  appendJSONLong("Shows the most recent SABnzbd log lines. With --follow, each poll downloads the whole log (up to about 5 MB with the default SABnzbd log size), because the SABnzbd API cannot send only the new lines; use --interval to change how often. --follow does not work with --json."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
 			if err != nil {
@@ -77,19 +78,20 @@ func logsTailCmd() *cobra.Command {
 
 			ctx := cmd.Context()
 
-			lines, total, err := fetchLogTail(ctx, app.Client, limit)
+			lines, err := fetchLogLines(ctx, app.Client)
 			if err != nil {
 				return err
 			}
+			tail := lastLines(lines, limit)
 
 			if app.Printer.JSON {
 				return app.Printer.Print(map[string]any{
-					"lines": lines,
-					"count": len(lines),
+					"lines": tail,
+					"count": len(tail),
 				})
 			}
 
-			if err := app.Printer.Print(strings.Join(lines, "\n")); err != nil {
+			if err := app.Printer.Print(strings.Join(tail, "\n")); err != nil {
 				return err
 			}
 
@@ -97,7 +99,7 @@ func logsTailCmd() *cobra.Command {
 				return nil
 			}
 
-			lastTotal := total
+			printed := len(lines)
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 
@@ -106,34 +108,23 @@ func logsTailCmd() *cobra.Command {
 				case <-ctx.Done():
 					return nil
 				case <-ticker.C:
-					lines, currentTotal, err := fetchLogTail(ctx, app.Client, limit)
+					lines, err := fetchLogLines(ctx, app.Client)
 					if err != nil {
 						return err
 					}
 
-					if currentTotal < lastTotal {
+					var fresh []string
+					if len(lines) < printed {
 						// Log rotated or truncated; print fresh tail.
-						if len(lines) > 0 {
-							if err := app.Printer.Print(strings.Join(lines, "\n")); err != nil {
-								return err
-							}
-						}
-						lastTotal = currentTotal
-						continue
+						fresh = lastLines(lines, limit)
+					} else {
+						fresh = lines[printed:]
 					}
-
-					if currentTotal > lastTotal {
-						delta := currentTotal - lastTotal
-						toPrint := lines
-						if delta < len(lines) {
-							toPrint = lines[len(lines)-delta:]
+					printed = len(lines)
+					if len(fresh) > 0 {
+						if err := app.Printer.Print(strings.Join(fresh, "\n")); err != nil {
+							return err
 						}
-						if len(toPrint) > 0 {
-							if err := app.Printer.Print(strings.Join(toPrint, "\n")); err != nil {
-								return err
-							}
-						}
-						lastTotal = currentTotal
 					}
 				}
 			}
@@ -141,27 +132,42 @@ func logsTailCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&limit, "lines", defaultTailLines, "Number of lines to display")
 	cmd.Flags().BoolVar(&follow, "follow", false, "Poll for new log lines")
-	cmd.Flags().DurationVar(&interval, "interval", 2*time.Second, "Polling interval for follow mode")
+	cmd.Flags().DurationVar(&interval, "interval", 10*time.Second, "Time between polls in follow mode; each poll downloads the whole log")
 	return cmd
 }
 
-func fetchLogTail(ctx context.Context, client *sabapi.Client, limit int) ([]string, int, error) {
+// fetchLogLines returns the log without the copy of sabnzbd.ini that SABnzbd
+// appends to it. The copy starts at the last block of __version__ and
+// __encoding__ lines.
+func fetchLogLines(ctx context.Context, client *sabapi.Client) ([]string, error) {
 	reqCtx, cancel := timeoutContext(ctx)
 	defer cancel()
 
 	data, err := client.ShowLog(reqCtx)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
-	fullLines := splitLogLines(data)
-	total := len(fullLines)
-
-	out := fullLines
-	if limit > 0 && len(fullLines) > limit {
-		out = fullLines[len(fullLines)-limit:]
+	lines := splitLogLines(data)
+	iniStart := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "__version__") || strings.HasPrefix(lines[i], "__encoding__") {
+			iniStart = i
+		} else if iniStart >= 0 {
+			break
+		}
 	}
-	return out, total, nil
+	if iniStart < 0 {
+		return nil, errors.New("cannot separate the log from the copy of sabnzbd.ini in the SABnzbd reply; nothing is shown because the copy can hold secrets")
+	}
+	return lines[:iniStart], nil
+}
+
+func lastLines(lines []string, limit int) []string {
+	if limit > 0 && len(lines) > limit {
+		return lines[len(lines)-limit:]
+	}
+	return lines
 }
 
 func splitLogLines(data string) []string {

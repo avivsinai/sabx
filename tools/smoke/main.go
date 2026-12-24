@@ -243,6 +243,7 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 		args    []string
 		want    string // the smoke jobs in queue order, with their priority
 		refused bool
+		orphans string // the smoke job folders left after a purge
 	}{
 		{args: []string{"queue", "pause"}},
 		{args: []string{"queue", "add", "file", jobA}, want: "sabx-smoke-a=Normal"},
@@ -251,8 +252,10 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 		{args: []string{"queue", "item", "move", jobB, "bottom"}, want: "sabx-smoke-a=Normal sabx-smoke-b=Normal"},
 		{args: []string{"queue", "item", "move", jobB, "top"}, want: "sabx-smoke-b=Normal sabx-smoke-a=Normal"},
 		{args: []string{"queue", "item", "delete", "SABnzbd_nzo_unknown"}, want: "sabx-smoke-b=Normal sabx-smoke-a=Normal", refused: true},
-		{args: purge},
-		{args: purge}, // nothing left to purge is not a failure
+		{args: []string{"queue", "purge", "--search", jobA}, want: "sabx-smoke-b=Normal", orphans: jobA},
+		{args: purge, orphans: jobA},
+		{args: purge, orphans: jobA}, // nothing left to purge is not a failure
+		{args: []string{"status", "orphans", "delete", jobA}},
 		{args: []string{"queue", "resume"}},
 	}
 
@@ -260,7 +263,8 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 	for _, step := range steps {
 		args := slices.Clone(step.args)
 		for i, arg := range args {
-			if arg != jobA && arg != jobB {
+			// Only these two take a file or an ID; the others take the job name.
+			if (args[1] != "add" && args[1] != "item") || (arg != jobA && arg != jobB) {
 				continue
 			}
 			if id, ok := ids[arg]; ok {
@@ -286,6 +290,7 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 				ID       string `json:"nzo_id"`
 				Name     string `json:"filename"`
 				Priority string `json:"priority"`
+				TimeLeft string `json:"timeleft"`
 			} `json:"slots"`
 		}
 		if err := json.Unmarshal([]byte(list.Stdout), &queue); err != nil {
@@ -298,10 +303,34 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 			if slot.Name == jobA || slot.Name == jobB {
 				ids[slot.Name] = slot.ID
 				got = append(got, slot.Name+"="+slot.Priority)
+				if slot.TimeLeft == "" {
+					list.Err = "no timeleft for " + slot.Name
+					list.ExitCode = -1
+					return list
+				}
 			}
 		}
 		if strings.Join(got, " ") != step.want {
 			res.Err = fmt.Sprintf("%s: queue is %q, want %q", strings.Join(args, " "), strings.Join(got, " "), step.want)
+			res.ExitCode = -1
+			return res
+		}
+
+		if args[1] != "purge" {
+			continue
+		}
+		list = run("status", "orphans", "list")
+		var folders struct {
+			Orphans []string `json:"orphans"`
+		}
+		if err := json.Unmarshal([]byte(list.Stdout), &folders); err != nil {
+			list.Err = strings.TrimSpace(list.Err + "\njson decode error: " + err.Error())
+			list.ExitCode = -1
+			return list
+		}
+		left := slices.DeleteFunc(folders.Orphans, func(name string) bool { return !strings.HasPrefix(name, "sabx-smoke-") })
+		if strings.Join(left, " ") != step.orphans {
+			res.Err = fmt.Sprintf("%s: orphaned folders are %q, want %q", strings.Join(args, " "), strings.Join(left, " "), step.orphans)
 			res.ExitCode = -1
 			return res
 		}

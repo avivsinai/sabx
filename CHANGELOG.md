@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A call that SABnzbd refuses now exits 1 with the SABnzbd message. Before, most changes exited 0 and some printed success: deleting or retrying an unknown item, a config change while the configuration is locked. Scripts that relied on exit 0 for an unknown item now fail. `queue purge` with no match still exits 0.
 - `queue item priority` changes the priority. SABnzbd refused every call before, because the item ID and the priority were in the wrong order.
 - `queue item move <id> top|up|down|bottom` moves the item. Before, SABnzbd ignored the request. `move <id> to N` now fails for an unknown item or a position outside the queue.
+- `queue purge` keeps the downloaded data unless you add `--with-data`. Before, SABnzbd deleted the data in both cases. The kept folders show in `status orphans list`; add `--with-data` if you relied on purge to clean them up.
+- `queue sort eta` sorts the queue by the share of each job that is left to download. Before, SABnzbd ignored the request and sabx exited 0.
+- The ETA in `queue list`, `queue item show` and `top` shows the time left. Before, it was always blank. The `eta` field, which was always empty, is gone from the `--json` output; read `timeleft`.
+- `history list --failed` lists only failed items. Before, SABnzbd ignored the filter and the list also held completed items.
+- `history list` shows why an item failed: a `Failure` column in the table and `fail_message` in `--json`. In `--json`, `stage_log` entries are now `name` and `actions`; the old `stage` and `log` were always empty. The `Source` stage is left out, because its URL can hold the API key of an indexer. `dump state` changes in the same way.
+- `logs list` and `logs tail` leave out the copy of sabnzbd.ini that SABnzbd appends to the log. Before, the last lines were from that copy, so `logs tail` showed settings and not the log, and parts of API keys could appear. Use `dump config` for the settings.
+- `logs tail --follow` prints every new line, also when more than `--lines` arrive between two polls. It polls every 10 s, not every 2 s, because each poll downloads the whole log; `--interval` changes this.
 - `server list`, `server test` and `categories list` show the configured entries. Before, they found none.
 - `config set <section> --name <item>` changes the named item. Before, it left the item unchanged and created a new one named after each key. A server is found by its name, or by its display name if only one server has it. Without `--name`, `config set` on `servers`, `rss`, `categories` or `sorters` is now an error.
 - `rss add` creates the feed enabled. The setting is `enable`, not `enabled`.
