@@ -692,10 +692,13 @@ func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props m
 	if err != nil {
 		return err
 	}
+	// An RSS filter action has parameters that are not feed keys.
+	filterAction := section == "rss" && props["filter_action"] != ""
+	// These select the item; SABnzbd would create one named by "keyword".
+	reserved := []string{"section", "name", "keyword"}
 	values := url.Values{}
 	for key, val := range props {
-		// An RSS filter action has parameters that are not feed keys.
-		if _, ok := item[key]; key == "name" || (!ok && props["filter_action"] == "") {
+		if _, ok := item[key]; slices.Contains(reserved, key) || (!ok && !filterAction) {
 			return fmt.Errorf("cannot set %q on %s item %q", key, section, name)
 		}
 		values.Set(key, val)

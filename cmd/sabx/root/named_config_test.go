@@ -117,6 +117,7 @@ func TestNamedConfigCommands(t *testing.T) {
 
 		{args: "rss add new --url https://new.example", section: "rss", fields: []string{"enable"}, want: "feed[1] new[1]"},
 		{args: "rss set feed --set enabled=0", section: "rss", fields: []string{"enable"}, want: "feed[1]", wantErr: true},
+		{args: "rss set feed --set filter_action=add --set keyword=junk", section: "rss", want: "feed[]", wantErr: true},
 		{args: "rss delete typo", section: "rss", want: "feed[]", wantErr: true},
 	}
 
