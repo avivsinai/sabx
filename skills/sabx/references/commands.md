@@ -53,6 +53,10 @@ sabx queue item set <nzo-id> --name "New Name"  # Rename
 sabx queue item files <nzo-id>          # List files in NZB
 ```
 
+A change that SABnzbd refuses exits 1 with its message. Exceptions: `pause` and
+`resume` also succeed for an unknown ID. `move` can change the priority of the
+item to match its new neighbours.
+
 ### Item file operations
 ```bash
 sabx queue item files <nzo-id>                              # List NZF files

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -148,9 +149,6 @@ func queueAddURLCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !resp.Success() {
-				return fmt.Errorf("sabnzbd refused nzb: %s", firstNonEmpty(resp.Error, resp.Message, "unknown error"))
-			}
 
 			if app.Printer.JSON {
 				return app.Printer.Print(resp)
@@ -193,9 +191,6 @@ func queueAddFileCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !resp.Success() {
-				return fmt.Errorf("sabnzbd refused nzb: %s", firstNonEmpty(resp.Error, resp.Message, "unknown error"))
-			}
 
 			if app.Printer.JSON {
 				return app.Printer.Print(resp)
@@ -237,9 +232,6 @@ func queueAddLocalCmd() *cobra.Command {
 			resp, err := app.Client.AddLocalFile(ctx, remotePath, opts)
 			if err != nil {
 				return err
-			}
-			if !resp.Success() {
-				return errors.New("sabnzbd refused nzb")
 			}
 
 			if app.Printer.JSON {
@@ -336,7 +328,12 @@ func queuePurgeCmd() *cobra.Command {
 			if deleteData {
 				params.Set("del_files", "1")
 			}
-			return app.Client.QueueAction(ctx, "purge", params)
+			err = app.Client.QueueAction(ctx, "purge", params)
+			var refused *sabapi.RefusedError
+			if errors.As(err, &refused) && refused.Reason == "" {
+				return nil // nothing matched, so nothing is left to purge
+			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&purgeAll, "all", false, "Purge every queue entry")
@@ -456,7 +453,7 @@ func queueItemPauseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pause <nzo-id>",
 		Short: jsonShort("Pause an item"),
-		Long:  appendJSONLong("Pauses a specific queue item in SABnzbd."),
+		Long:  appendJSONLong("Pauses a specific queue item in SABnzbd. SABnzbd also reports success for an unknown item ID."),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
@@ -475,7 +472,7 @@ func queueItemResumeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "resume <nzo-id>",
 		Short: jsonShort("Resume an item"),
-		Long:  appendJSONLong("Resumes a paused queue item."),
+		Long:  appendJSONLong("Resumes a paused queue item. SABnzbd also reports success for an unknown item ID."),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
@@ -542,7 +539,7 @@ func queueItemMoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "move <nzo-id> <top|up|down|bottom|to> [position]",
 		Short: jsonShort("Reorder queue items"),
-		Long:  appendJSONLong("Moves a queue item relative to others or to an absolute position."),
+		Long:  appendJSONLong("Moves a queue item relative to others or to an absolute position (0 is the top). SABnzbd can change the priority of the moved item to match its new neighbours."),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 2 {
 				return errors.New("requires nzo-id and action")
@@ -564,24 +561,41 @@ func queueItemMoveCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
+			queue, err := app.Client.Queue(ctx, 0, 0, "")
+			if err != nil {
+				return err
+			}
+			from := slices.IndexFunc(queue.Slots, func(slot sabapi.QueueSlot) bool { return slot.NZOID == id })
+			if from < 0 {
+				return fmt.Errorf("item %s not found", id)
+			}
+			last := len(queue.Slots) - 1
+
+			var to int
 			switch action {
-			case "top", "bottom", "up", "down":
-				params := url.Values{}
-				params.Set("value", action)
-				params.Set("value2", id)
-				return app.Client.QueueAction(ctx, "move", params)
+			case "top":
+				to = 0
+			case "up":
+				to = max(from-1, 0)
+			case "down":
+				to = min(from+1, last)
+			case "bottom":
+				to = last
 			case "to":
-				pos, err := strconv.Atoi(args[2])
+				to, err = strconv.Atoi(args[2])
 				if err != nil {
 					return err
 				}
-				if pos < 0 {
+				if to < 0 {
 					return errors.New("position must be zero or positive")
 				}
-				return app.Client.QueueSwitchPosition(ctx, id, pos)
 			default:
 				return fmt.Errorf("unknown move action %s", action)
 			}
+			if to == from {
+				return nil
+			}
+			return app.Client.QueueSwitchPosition(ctx, id, to)
 		},
 	}
 	return cmd

@@ -133,17 +133,45 @@ func (c *Client) call(ctx context.Context, mode string, params url.Values, dest 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if dest == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
-	}
+	return decodeReply(resp.Body, dest)
+}
 
-	decoder := json.NewDecoder(resp.Body)
-	if err := decoder.Decode(dest); err != nil {
+// RefusedError reports a call that SABnzbd rejected in an HTTP 200 reply.
+type RefusedError struct {
+	// Reason is the server message, empty when SABnzbd gave none.
+	Reason string
+}
+
+func (e *RefusedError) Error() string {
+	reason := e.Reason
+	if reason == "" {
+		reason = "no reason given, no item was changed"
+	}
+	return "sabnzbd rejected the request: " + reason
+}
+
+// decodeReply returns a RefusedError for a {"status":false} reply and decodes
+// any other reply into dest if provided.
+func decodeReply(body io.Reader, dest any) error {
+	data, err := io.ReadAll(body)
+	if err != nil {
 		return err
 	}
-
-	return nil
+	// status is an object or a list in some successful replies.
+	var reply struct {
+		Status json.RawMessage `json:"status"`
+		Error  string          `json:"error"`
+	}
+	if err := json.Unmarshal(data, &reply); err != nil {
+		return fmt.Errorf("decode sabnzbd reply: %w", err)
+	}
+	if string(reply.Status) == "false" {
+		return &RefusedError{Reason: reply.Error}
+	}
+	if dest == nil {
+		return nil
+	}
+	return json.Unmarshal(data, dest)
 }
 
 // Queue returns current queue state.
@@ -309,8 +337,7 @@ func (c *Client) AddFile(ctx context.Context, path string, opts AddOptions) (*Ad
 	}
 
 	var addResp AddResponse
-	decoder := json.NewDecoder(resp.Body)
-	if err := decoder.Decode(&addResp); err != nil {
+	if err := decodeReply(resp.Body, &addResp); err != nil {
 		return nil, err
 	}
 	return &addResp, nil
@@ -381,9 +408,20 @@ func (c *Client) QueueDelete(ctx context.Context, ids []string, withData bool) e
 // QueueSetPriority sets item priority (-1 low,0 normal,1 high,2 force).
 func (c *Client) QueueSetPriority(ctx context.Context, id string, priority int) error {
 	params := url.Values{}
-	params.Set("value", fmt.Sprintf("%d", priority))
-	params.Set("value2", id)
-	return c.QueueAction(ctx, "priority", params)
+	params.Set("name", "priority")
+	params.Set("value", id)
+	params.Set("value2", fmt.Sprintf("%d", priority))
+
+	var resp struct {
+		Position int `json:"position"`
+	}
+	if err := c.call(ctx, "queue", params, &resp); err != nil {
+		return err
+	}
+	if resp.Position < 0 {
+		return fmt.Errorf("item %s not found", id)
+	}
+	return nil
 }
 
 // QueueSetCategory updates an item's category.
@@ -413,12 +451,26 @@ func (c *Client) QueueRename(ctx context.Context, id, name, password string) err
 	return c.QueueAction(ctx, "rename", params)
 }
 
-// QueueSwitchPosition moves an item to an absolute position (0-based).
+// QueueSwitchPosition moves an item to an absolute position (0-based). It fails
+// when the item is already there: SABnzbd gives the same reply for an unknown
+// item, an index outside the queue, and an item that did not move.
 func (c *Client) QueueSwitchPosition(ctx context.Context, id string, position int) error {
 	params := url.Values{}
 	params.Set("value", id)
 	params.Set("value2", fmt.Sprintf("%d", position))
-	return c.call(ctx, "switch", params, nil)
+
+	var resp struct {
+		Result struct {
+			Position int `json:"position"`
+		} `json:"result"`
+	}
+	if err := c.call(ctx, "switch", params, &resp); err != nil {
+		return err
+	}
+	if resp.Result.Position < 0 {
+		return fmt.Errorf("sabnzbd did not move item %s to position %d", id, position)
+	}
+	return nil
 }
 
 // QueueSort sorts the queue by supported criteria.
@@ -930,11 +982,6 @@ type AddResponse struct {
 	Message string   `json:"msg"`
 }
 
-// Success reports whether SABnzbd accepted the add operation.
-func (a AddResponse) Success() bool {
-	return bool(a.Status)
-}
-
 // Stringish holds a value SABnzbd sends as either a JSON string or a number
 // (e.g. history "completed" is a Unix timestamp number in SABnzbd 4+).
 type Stringish string
@@ -1007,11 +1054,6 @@ type warningsEnvelope struct {
 	Warnings []Warning `json:"warnings"`
 }
 
-type statusEnvelope struct {
-	Status Boolish `json:"status"`
-	Error  string  `json:"error,omitempty"`
-}
-
 // Warnings retrieves current warnings.
 func (c *Client) Warnings(ctx context.Context) ([]Warning, error) {
 	var resp warningsEnvelope
@@ -1026,17 +1068,7 @@ func (c *Client) WarningsClear(ctx context.Context) error {
 	params := url.Values{}
 	params.Set("name", "clear")
 
-	var resp statusEnvelope
-	if err := c.call(ctx, "warnings", params, &resp); err != nil {
-		return err
-	}
-	if !bool(resp.Status) {
-		if resp.Error != "" {
-			return fmt.Errorf("failed to clear warnings: %s", resp.Error)
-		}
-		return errors.New("failed to clear warnings")
-	}
-	return nil
+	return c.call(ctx, "warnings", params, nil)
 }
 
 // ShowLog returns the redacted SABnzbd log bundle.
@@ -1131,14 +1163,7 @@ func (c *Client) QueueMoveFiles(ctx context.Context, action, nzoID string, nzfID
 		params.Set("size", fmt.Sprintf("%d", *size))
 	}
 
-	var resp statusEnvelope
-	if err := c.call(ctx, "move_nzf_bulk", params, &resp); err != nil {
-		return err
-	}
-	if !bool(resp.Status) {
-		return errors.New("move operation rejected by SABnzbd")
-	}
-	return nil
+	return c.call(ctx, "move_nzf_bulk", params, nil)
 }
 
 // QueueSetCompleteAction configures the completion action executed when the queue empties.
@@ -1162,14 +1187,7 @@ func (c *Client) QueueChangeOptions(ctx context.Context, nzoIDs []string, ppLeve
 	params.Set("value", strings.Join(nzoIDs, ","))
 	params.Set("value2", fmt.Sprintf("%d", ppLevel))
 
-	var resp statusEnvelope
-	if err := c.call(ctx, "change_opts", params, &resp); err != nil {
-		return err
-	}
-	if !bool(resp.Status) {
-		return errors.New("failed to update post-processing options")
-	}
-	return nil
+	return c.call(ctx, "change_opts", params, nil)
 }
 
 // ServerConfig describes a configured news server.
@@ -1304,11 +1322,6 @@ func (c *Client) RestartRepair(ctx context.Context) error {
 	return c.call(ctx, "restart_repair", nil, nil)
 }
 
-type testNotificationEnvelope struct {
-	Status Boolish `json:"status"`
-	Error  string  `json:"error,omitempty"`
-}
-
 // TestNotificationResult captures the outcome of a notification test call.
 type TestNotificationResult struct {
 	Success bool
@@ -1320,11 +1333,15 @@ func (c *Client) TestNotification(ctx context.Context, mode string, params url.V
 	if params == nil {
 		params = url.Values{}
 	}
-	var env testNotificationEnvelope
-	if err := c.call(ctx, mode, params, &env); err != nil {
+	err := c.call(ctx, mode, params, nil)
+	var refused *RefusedError
+	if errors.As(err, &refused) {
+		return &TestNotificationResult{Message: refused.Reason}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	return &TestNotificationResult{Success: bool(env.Status), Message: env.Error}, nil
+	return &TestNotificationResult{Success: true}, nil
 }
 
 // ServerTestParams configures a server connectivity test.

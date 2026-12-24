@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -107,7 +108,7 @@ func main() {
 		},
 		{
 			Name:        "debug-eval-sort",
-			Args:        []string{"debug", "eval-sort", "title"},
+			Args:        []string{"debug", "eval-sort", "%sn - S%0sE%0e", "--job", "Example.Show.S01E02"},
 			Description: "Ensure eval_sort endpoint responds",
 			ExpectJSON:  true,
 			Fixture:     "debug-eval-sort.json",
@@ -173,6 +174,16 @@ func main() {
 		}
 	}
 
+	if report.Failures == 0 {
+		res := smokeQueue(func(args ...string) commandReport {
+			return runSmokeCommand(binPath, *baseURL, *apiKey, *timeout, smokeCommand{Name: "queue-readback", Args: args})
+		})
+		report.Commands = append(report.Commands, res)
+		if res.ExitCode != 0 {
+			report.Failures++
+		}
+	}
+
 	if err := emitReport(*record, *outputDir, report); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: failed to write report: %v\n", err)
 	}
@@ -191,6 +202,98 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%d smoke command(s) failed\n", report.Failures)
 		os.Exit(1)
 	}
+}
+
+const smokeNZB = `<?xml version="1.0" encoding="UTF-8"?>
+<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">
+  <file poster="sabx" date="1700000000" subject="&quot;%[1]s.bin&quot; yEnc (1/1)">
+    <groups><group>alt.binaries.test</group></groups>
+    <segments><segment bytes="1000" number="1">%[1]s@sabx.invalid</segment></segments>
+  </file>
+</nzb>
+`
+
+// smokeQueue adds two jobs, changes them, and reads the queue back after each
+// change, because an exit code does not prove that SABnzbd applied it. It
+// returns the last command, marked as failed if a check failed.
+func smokeQueue(run func(args ...string) commandReport) commandReport {
+	dir, err := os.MkdirTemp("", "sabx-smoke-nzb-*")
+	if err != nil {
+		return commandReport{Name: "queue-readback", ExitCode: -1, Err: err.Error()}
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	const jobA, jobB = "sabx-smoke-a", "sabx-smoke-b"
+	ids := map[string]string{}
+	purge := []string{"queue", "purge", "--search", "sabx-smoke-", "--with-data"}
+	steps := []struct {
+		args    []string
+		want    string // the smoke jobs in queue order, with their priority
+		refused bool
+	}{
+		{args: []string{"queue", "pause"}},
+		{args: []string{"queue", "add", "file", jobA}, want: "sabx-smoke-a=Normal"},
+		{args: []string{"queue", "add", "file", jobB}, want: "sabx-smoke-a=Normal sabx-smoke-b=Normal"},
+		{args: []string{"queue", "item", "priority", jobB, "1"}, want: "sabx-smoke-b=High sabx-smoke-a=Normal"},
+		{args: []string{"queue", "item", "move", jobB, "bottom"}, want: "sabx-smoke-a=Normal sabx-smoke-b=Normal"},
+		{args: []string{"queue", "item", "move", jobB, "top"}, want: "sabx-smoke-b=Normal sabx-smoke-a=Normal"},
+		{args: []string{"queue", "item", "delete", "SABnzbd_nzo_unknown"}, want: "sabx-smoke-b=Normal sabx-smoke-a=Normal", refused: true},
+		{args: purge},
+		{args: purge}, // nothing left to purge is not a failure
+		{args: []string{"queue", "resume"}},
+	}
+
+	var res commandReport
+	for _, step := range steps {
+		args := slices.Clone(step.args)
+		for i, arg := range args {
+			if arg != jobA && arg != jobB {
+				continue
+			}
+			if id, ok := ids[arg]; ok {
+				args[i] = id
+				continue
+			}
+			args[i] = filepath.Join(dir, arg+".nzb")
+			if err := os.WriteFile(args[i], fmt.Appendf(nil, smokeNZB, arg), 0o644); err != nil {
+				return commandReport{Name: "queue-readback", ExitCode: -1, Err: err.Error()}
+			}
+		}
+
+		res = run(args...)
+		if step.refused != (res.ExitCode != 0) {
+			res.Err = fmt.Sprintf("%s: exit %d, want a refusal: %v", strings.Join(args, " "), res.ExitCode, step.refused)
+			res.ExitCode = -1
+			return res
+		}
+
+		list := run("queue", "list")
+		var queue struct {
+			Slots []struct {
+				ID       string `json:"nzo_id"`
+				Name     string `json:"filename"`
+				Priority string `json:"priority"`
+			} `json:"slots"`
+		}
+		if err := json.Unmarshal([]byte(list.Stdout), &queue); err != nil {
+			list.Err = strings.TrimSpace(list.Err + "\njson decode error: " + err.Error())
+			list.ExitCode = -1
+			return list
+		}
+		var got []string
+		for _, slot := range queue.Slots {
+			if slot.Name == jobA || slot.Name == jobB {
+				ids[slot.Name] = slot.ID
+				got = append(got, slot.Name+"="+slot.Priority)
+			}
+		}
+		if strings.Join(got, " ") != step.want {
+			res.Err = fmt.Sprintf("%s: queue is %q, want %q", strings.Join(args, " "), strings.Join(got, " "), step.want)
+			res.ExitCode = -1
+			return res
+		}
+	}
+	return res
 }
 
 func resolveBinary(userPath string) (string, func(), error) {
