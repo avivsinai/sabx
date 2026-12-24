@@ -96,6 +96,7 @@ func TestNamedConfigCommands(t *testing.T) {
 	tests := []struct {
 		args    string
 		wantOut string
+		twin    bool // a second server has the display name News
 		section string
 		fields  []string
 		want    string // the items of section after the command, with their fields
@@ -108,6 +109,7 @@ func TestNamedConfigCommands(t *testing.T) {
 		{args: "config set servers --name news.example --set host=new.example", section: "servers", fields: []string{"host", "usage_at_start"}, want: "news.example[new.example 7]"},
 		{args: "config set servers --name News --set host=new.example", section: "servers", fields: []string{"host"}, want: "news.example[new.example]"},
 		{args: "config set servers --name typo --set host=new.example", section: "servers", want: "news.example[]", wantErr: true},
+		{args: "config delete servers --name News", twin: true, section: "servers", want: "news.example[] twin.example[]", wantErr: true},
 		{args: "config set servers --set host=new.example", section: "servers", want: "news.example[]", wantErr: true},
 
 		{args: "categories add movies", section: "categories", want: "*[] tv[] movies[]"},
@@ -124,6 +126,9 @@ func TestNamedConfigCommands(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.args, func(t *testing.T) {
 			server, config := newSABConfig(t)
+			if tc.twin {
+				config["servers"] = append(config["servers"], map[string]any{"name": "twin.example", "displayname": "News"})
+			}
 			client, err := sabapi.NewClient(server.URL, "apikey")
 			if err != nil {
 				t.Fatal(err)

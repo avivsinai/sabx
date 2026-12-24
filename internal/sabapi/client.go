@@ -662,7 +662,8 @@ func (c *Client) ConfigItems(ctx context.Context, section string) ([]map[string]
 }
 
 // configItem finds an item by its name, or by the display name that a server
-// also has.
+// also has. Display names are not unique, so one that several servers share is
+// an error.
 func (c *Client) configItem(ctx context.Context, section, name string) (map[string]any, error) {
 	if section == "categories" {
 		name = strings.ToLower(name) // SABnzbd stores category names in lower case.
@@ -671,16 +672,23 @@ func (c *Client) configItem(ctx context.Context, section, name string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{"name", "displayname"} {
-		for _, item := range items {
-			if item[field] == name {
-				return item, nil
-			}
+	var names, matches []string
+	var match map[string]any
+	for _, item := range items {
+		if item["name"] == name {
+			return item, nil
+		}
+		names = append(names, fmt.Sprint(item["name"]))
+		if item["displayname"] == name {
+			match = item
+			matches = append(matches, fmt.Sprint(item["name"]))
 		}
 	}
-	names := make([]string, 0, len(items))
-	for _, item := range items {
-		names = append(names, fmt.Sprint(item["name"]))
+	if len(matches) == 1 {
+		return match, nil
+	}
+	if len(matches) > 1 {
+		return nil, fmt.Errorf("%q matches more than one item in %s; use the name: %s", name, section, strings.Join(matches, ", "))
 	}
 	return nil, fmt.Errorf("no item named %q in %s (items: %s)", name, section, strings.Join(names, ", "))
 }
