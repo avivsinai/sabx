@@ -80,7 +80,7 @@ sabx queue complete-action none          # Clear completion action
 ```bash
 sabx history list                 # Recent history
 sabx history list --limit 50      # More items
-sabx history list --failed        # Failed only
+sabx history list --failed        # Failed only, with the failure reason
 sabx history list --completed     # Completed only
 sabx history retry <nzo-id>       # Retry failed download
 sabx history retry --all          # Retry all failed
@@ -109,7 +109,7 @@ sabx warnings clear               # Clear warnings
 sabx logs list                    # Recent log entries
 sabx logs list --lines 100        # More lines
 sabx logs tail                    # Last entries
-sabx logs tail --follow           # Stream live
+sabx logs tail --follow           # Poll for new lines (every 10s; each poll downloads the whole log)
 
 sabx doctor                       # Connectivity & health checks
 ```

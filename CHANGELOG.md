@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `queue purge` keeps the downloaded data unless you add `--with-data`. Before, SABnzbd deleted the data in both cases. The kept folders show in `status orphans list`; add `--with-data` if you relied on purge to clean them up.
 - `queue sort eta` sorts the queue by the share of each job that is left to download. Before, SABnzbd ignored the request and sabx exited 0.
 - The ETA in `queue list`, `queue item show` and `top` shows the time left. Before, it was always blank. The `eta` field, which was always empty, is gone from the `--json` output; read `timeleft`.
+- `history list --failed` lists only failed items. Before, SABnzbd ignored the filter and the list also held completed items.
+- `history list` shows why an item failed: a `Failure` column in the table and `fail_message` in `--json`. In `--json`, `stage_log` entries are now `name` and `actions`; the old `stage` and `log` were always empty. The `Source` stage is left out, because its URL can hold the API key of an indexer. `dump state` changes in the same way.
+- `logs list` and `logs tail` leave out the copy of sabnzbd.ini that SABnzbd appends to the log. Before, the last lines were from that copy, so `logs tail` showed settings and not the log, and parts of API keys could appear. Use `dump config` for the settings.
+- `logs tail --follow` prints every new line, also when more than `--lines` arrive between two polls. It polls every 10 s, not every 2 s, because each poll downloads the whole log; `--interval` changes this.
 
 ## [0.1.17] - 2026-12-06
 ### Added
