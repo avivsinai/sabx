@@ -102,7 +102,6 @@ All remaining endpoints have been implemented; sabx now offers full API parity.
 - `priority` - Set queue item priority
 - `sort` - Sort queue
 - `delete_nzf` - Delete individual files within a queue item
-- `purge` - Bulk delete queue items with optional filters
 
 #### History Operations (mode=history)
 - `delete` - Delete history items

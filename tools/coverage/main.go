@@ -81,10 +81,6 @@ func collectCoverage(path string) ([]entry, error) {
 		},
 	}
 
-	globalExtras := map[combo]string{
-		{mode: "queue", name: "purge"}: "queuePurgeCmd",
-	}
-
 	ast.Inspect(file, func(n ast.Node) bool {
 		fd, ok := n.(*ast.FuncDecl)
 		if !ok || fd.Recv == nil || fd.Body == nil {
@@ -162,10 +158,6 @@ func collectCoverage(path string) ([]entry, error) {
 
 		return false
 	})
-
-	for combo, fn := range globalExtras {
-		addEntry(entries, combo, fn)
-	}
 
 	out := make([]entry, 0, len(entries))
 	for _, val := range entries {

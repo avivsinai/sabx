@@ -28,9 +28,10 @@ Add options: `--cat`, `--priority`, `--script`, `--password`, `--name`
 ```bash
 sabx queue pause                  # Pause all
 sabx queue resume                 # Resume all
-sabx queue purge --all            # Remove all items
-sabx queue purge --search "term"  # Remove matching items
-sabx queue sort <name|age|size|eta>  # Sort queue
+sabx queue purge --all            # Remove all items, keep partial downloads as orphans
+sabx queue purge --search "term"  # Remove matching items, keep partial downloads as orphans
+sabx queue purge --all --with-data   # Remove all items and their downloaded data
+sabx queue sort <name|age|size|eta>  # Sort queue (eta = share left to download)
 sabx queue sort name --desc       # Sort descending
 ```
 
