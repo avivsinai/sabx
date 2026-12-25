@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `server test` fails and lists the matching servers if several have the given display name. Before, it tested the first one.
 - `doctor` exits 1 if a check fails, and `notifications test --json` exits 1 if the test failed. Both still print the result. Before, both exited 0, so a script that ignored the output saw a success.
 - `queue purge` and `queue sort` print what they did. With `--json`, `queue purge` prints the IDs of the deleted items in `deleted`. Before, both printed nothing.
-- Ctrl-C during `extension install` leaves no `.install-*` folder behind.
+- Ctrl-C during `extension install` leaves no `.install-*` folder behind. A second Ctrl-C stops at once and can leave it.
 - `stage_log` is gone from the queue items in `--json` output. SABnzbd does not send it, so it was always `null`.
 
 ### Removed
