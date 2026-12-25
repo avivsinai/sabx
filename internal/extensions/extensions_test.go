@@ -87,3 +87,71 @@ func TestDeriveSourceMissingExplicitPathErrors(t *testing.T) {
 		t.Fatalf("expected error for missing local path, got nil")
 	}
 }
+
+func TestFailedInstallLeavesTheExtensionsAsTheyWere(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AppData", filepath.Join(home, "config"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("PATH", "")
+
+	source := filepath.Join(t.TempDir(), "sabx-foo")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(source, "sabx-foo")
+	writeBinary := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(binary, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(step, wantContent string) {
+		t.Helper()
+		folders, err := os.ReadDir(filepath.Join(home, ".sabx", "extensions"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ext, err := Resolve("foo")
+		if wantContent == "" {
+			if len(folders) != 0 || err == nil {
+				t.Errorf("%s: folders = %v, extension = %+v, want none", step, folders, ext)
+			}
+			return
+		}
+		if err != nil {
+			t.Errorf("%s: %v", step, err)
+			return
+		}
+		content, err := os.ReadFile(ext.Binary)
+		if err != nil || string(content) != wantContent || len(folders) != 1 {
+			t.Errorf("%s: binary = %q (%v), folders = %v, want %q in one folder", step, content, err, folders, wantContent)
+		}
+	}
+
+	if _, err := Install(source, false); err == nil {
+		t.Fatal("install of a source without a binary succeeded")
+	}
+	check("failed install", "")
+
+	writeBinary("v1")
+	if _, err := Install(source, false); err != nil {
+		t.Errorf("retry after a failed install: %v", err)
+	}
+	check("retry", "v1")
+
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(source, true); err == nil {
+		t.Fatal("install --force of a source without a binary succeeded")
+	}
+	check("failed install --force", "v1")
+
+	writeBinary("v2")
+	if _, err := Install(source, true); err != nil {
+		t.Errorf("install --force: %v", err)
+	}
+	check("install --force", "v2")
+}

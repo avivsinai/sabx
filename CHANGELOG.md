@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `status --json` and `dump state` fill the `status` object, which was always empty, and add `speedlimit_abs` (bytes per second) to it. `limit_kbps` in `speed status --json` and `queue list --json` is the limit in KB/s, empty for no limit; in `queue list` it was the percentage. `speed_limit` and `queue_limit` stay the percentage.
 - `paused` and `kbpersec` are gone from the queue items in `--json` output. SABnzbd does not send them, so `paused` was `false` also for a paused item; read `status`.
 - `status`, `speed status` and `whoami` make one request, not two, and `top` makes about a third of the requests (22, not 63, in 21 s). The request that is gone could make SABnzbd look up its public IP address each time.
+- A failed `extension install` leaves no folder behind, so you can try again without `--force`. `--force` replaces the installed extension only after the new one is ready. If an earlier version left a folder behind, use `--force` once.
 
 ### Removed
 - `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.

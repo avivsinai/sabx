@@ -81,30 +81,42 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 		if !overwrite {
 			return InstalledExtension{}, fmt.Errorf("extension %q already installed", name)
 		}
-		if err := os.RemoveAll(targetDir); err != nil {
-			return InstalledExtension{}, err
-		}
 	}
+
+	// Prepare the new copy beside the installed one, so that a failure leaves
+	// the installed one as it is.
+	stagingDir, err := os.MkdirTemp(dirs.extensionsDir, ".install-*")
+	if err != nil {
+		return InstalledExtension{}, err
+	}
+	defer func() { _ = os.RemoveAll(stagingDir) }()
+	newDir := filepath.Join(stagingDir, "new")
+	oldDir := filepath.Join(stagingDir, "old")
 
 	switch installKind {
 	case "git":
-		if err := cloneRepo(repoURL, targetDir); err != nil {
+		if err := cloneRepo(repoURL, newDir); err != nil {
 			return InstalledExtension{}, err
 		}
 	case "local":
-		if err := copyLocalDirectory(repoURL, targetDir); err != nil {
+		if err := copyLocalDirectory(repoURL, newDir); err != nil {
 			return InstalledExtension{}, err
 		}
 	default:
 		return InstalledExtension{}, fmt.Errorf("unsupported source kind %q", installKind)
 	}
 
-	binaryPath, err := findBinary(targetDir, name)
+	binaryPath, err := findBinary(newDir, name)
 	if err != nil {
 		return InstalledExtension{}, err
 	}
 
 	if err := os.Chmod(binaryPath, 0o755); err != nil && !errors.Is(err, fs.ErrPermission) {
+		return InstalledExtension{}, err
+	}
+
+	relBinary, err := filepath.Rel(newDir, binaryPath)
+	if err != nil {
 		return InstalledExtension{}, err
 	}
 
@@ -115,13 +127,22 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 
 	meta.Extensions[name] = InstalledExtension{
 		Name:       name,
-		Binary:     binaryPath,
+		Binary:     filepath.Join(targetDir, relBinary),
 		Source:     source,
 		Kind:       installKind,
 		InstallDir: targetDir,
 	}
 
-	if err := saveMetadata(meta); err != nil {
+	if err := os.Rename(targetDir, oldDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return InstalledExtension{}, err
+	}
+	err = os.Rename(newDir, targetDir)
+	if err == nil {
+		err = saveMetadata(meta)
+	}
+	if err != nil {
+		_ = os.RemoveAll(targetDir)
+		_ = os.Rename(oldDir, targetDir)
 		return InstalledExtension{}, err
 	}
 
