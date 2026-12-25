@@ -841,7 +841,7 @@ func TestQueueDeleteJoinsIDs(t *testing.T) {
 	client, queries := newTestClient(t)
 	ctx := context.Background()
 
-	if err := client.QueueDelete(ctx, []string{"A", "B"}, true); err != nil {
+	if _, err := client.QueueDelete(ctx, []string{"A", "B"}, true); err != nil {
 		t.Fatalf("QueueDelete returned error: %v", err)
 	}
 

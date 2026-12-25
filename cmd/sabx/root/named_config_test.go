@@ -81,6 +81,8 @@ func newSABConfig(t *testing.T) (*httptest.Server, map[string][]map[string]any) 
 		case "del_config":
 			config[section] = slices.DeleteFunc(items, func(item map[string]any) bool { return item["name"] == q.Get("keyword") })
 			reply = map[string]any{"status": true}
+		case "config": // name=test_server
+			reply = map[string]any{"value": map[string]any{"result": true, "message": "tested " + q.Get("server")}}
 		default:
 			if known {
 				reply["config"] = map[string]any{section: items}
@@ -97,12 +99,17 @@ func TestNamedConfigCommands(t *testing.T) {
 		args    string
 		wantOut string
 		twin    bool // a second server has the display name News
-		section string
-		fields  []string
-		want    string // the items of section after the command, with their fields
-		wantErr bool
+		// iniCategory is a third category.
+		iniCategory string
+		section     string
+		fields      []string
+		want        string // the items of section after the command, with their fields
+		wantErr     bool
 	}{
 		{args: "server list", wantOut: "News"},
+		{args: "server test News", wantOut: "tested news.example"},
+		{args: "server test News", twin: true, wantErr: true},
+		{args: "server test twin.example", twin: true, wantOut: "tested twin.example"},
 		{args: "categories list", wantOut: "tv"},
 		{args: "schedule list", wantErr: true},
 
@@ -116,6 +123,9 @@ func TestNamedConfigCommands(t *testing.T) {
 		{args: "categories set tv --set dir=", section: "categories", fields: []string{"dir"}, want: "*[] tv[]"},
 		{args: "categories set typo --set dir=x", section: "categories", want: "*[] tv[]", wantErr: true},
 		{args: "categories delete TV", section: "categories", want: "*[]"},
+		// A name from a hand-edited sabnzbd.ini keeps its case.
+		{args: "categories delete anime", iniCategory: "Anime", section: "categories", want: "*[] tv[]"},
+		{args: "categories set anime --set dir=x", iniCategory: "Anime", section: "categories", want: "*[] tv[] Anime[]", wantErr: true},
 
 		{args: "rss add new --url https://new.example", section: "rss", fields: []string{"enable"}, want: "feed[1] new[1]"},
 		{args: "rss set feed --set enabled=0", section: "rss", fields: []string{"enable"}, want: "feed[1]", wantErr: true},
@@ -128,6 +138,9 @@ func TestNamedConfigCommands(t *testing.T) {
 			server, config := newSABConfig(t)
 			if tc.twin {
 				config["servers"] = append(config["servers"], map[string]any{"name": "twin.example", "displayname": "News"})
+			}
+			if tc.iniCategory != "" {
+				config["categories"] = append(config["categories"], map[string]any{"name": tc.iniCategory, "dir": ""})
 			}
 			client, err := sabapi.NewClient(server.URL, "apikey")
 			if err != nil {

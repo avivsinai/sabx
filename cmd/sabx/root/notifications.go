@@ -1,6 +1,7 @@
 package root
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -56,21 +57,22 @@ func notificationsTestCmd() *cobra.Command {
 				return err
 			}
 
+			var failure error
+			if !result.Success {
+				failure = errors.New(cmp.Or(strings.TrimSpace(result.Message), "notification test failed"))
+			}
+
 			if app.Printer.JSON {
-				return app.Printer.Print(map[string]any{
+				return errors.Join(app.Printer.Print(map[string]any{
 					"type":    typeKey,
 					"success": result.Success,
 					"message": result.Message,
-				})
+				}), failure)
 			}
-
-			if result.Success {
-				return app.Printer.Print(fmt.Sprintf("Notification %s test succeeded", typeKey))
+			if failure != nil {
+				return failure
 			}
-			if strings.TrimSpace(result.Message) == "" {
-				return errors.New("notification test failed")
-			}
-			return errors.New(result.Message)
+			return app.Printer.Print(fmt.Sprintf("Notification %s test succeeded", typeKey))
 		},
 	}
 
