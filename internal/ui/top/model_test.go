@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,10 +28,13 @@ func TestDashboardPollsOncePerIntervalAndShowsTheServerState(t *testing.T) {
 	// The bubble has a fake clock: the 21 s pass without a real sleep. The
 	// server is called in memory, because a socket would stop that clock.
 	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
 		requests := map[string]int{}
 		sab := func(w http.ResponseWriter, r *http.Request) {
 			mode := r.URL.Query().Get("mode")
+			mu.Lock()
 			requests[mode]++
+			mu.Unlock()
 			_, _ = io.WriteString(w, map[string]string{
 				"queue":   `{"queue":{"version":"5.1.3","paused":true,"kbpersec":"1234.00","speedlimit":"50","speedlimit_abs":"5242880","slots":[]}}`,
 				"status":  `{"status":{"version":"5.1.3","paused":true,"speedlimit":"50","speedlimit_abs":"5242880"}}`,

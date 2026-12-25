@@ -88,70 +88,73 @@ func TestDeriveSourceMissingExplicitPathErrors(t *testing.T) {
 	}
 }
 
-func TestFailedInstallLeavesTheExtensionsAsTheyWere(t *testing.T) {
+// newExtensionSource returns a local source without a binary, and an isolated
+// home for the extensions.
+func newExtensionSource(t *testing.T) (source, extensionsDir string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("AppData", filepath.Join(home, "config"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
-	t.Setenv("PATH", "")
 
-	source := filepath.Join(t.TempDir(), "sabx-foo")
+	source = filepath.Join(t.TempDir(), "sabx-foo")
 	if err := os.MkdirAll(source, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(source, "sabx-foo")
-	writeBinary := func(content string) {
-		t.Helper()
-		if err := os.WriteFile(binary, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check := func(step, wantContent string) {
-		t.Helper()
-		folders, err := os.ReadDir(filepath.Join(home, ".sabx", "extensions"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ext, err := Resolve("foo")
-		if wantContent == "" {
-			if len(folders) != 0 || err == nil {
-				t.Errorf("%s: folders = %v, extension = %+v, want none", step, folders, ext)
-			}
-			return
-		}
-		if err != nil {
-			t.Errorf("%s: %v", step, err)
-			return
-		}
-		content, err := os.ReadFile(ext.Binary)
-		if err != nil || string(content) != wantContent || len(folders) != 1 {
-			t.Errorf("%s: binary = %q (%v), folders = %v, want %q in one folder", step, content, err, folders, wantContent)
-		}
-	}
+	return source, filepath.Join(home, ".sabx", "extensions")
+}
 
+func TestFailedInstallLeavesNoFolder(t *testing.T) {
+	source, extensionsDir := newExtensionSource(t)
 	if _, err := Install(source, false); err == nil {
 		t.Fatal("install of a source without a binary succeeded")
 	}
-	check("failed install", "")
+	if folders, err := os.ReadDir(extensionsDir); err != nil || len(folders) != 0 {
+		t.Errorf("folders after a failed install = %v (%v), want none", folders, err)
+	}
 
-	writeBinary("v1")
+	if err := os.WriteFile(filepath.Join(source, "sabx-foo"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Install(source, false); err != nil {
 		t.Errorf("retry after a failed install: %v", err)
 	}
-	check("retry", "v1")
+}
 
-	if err := os.Remove(binary); err != nil {
-		t.Fatal(err)
+func TestInstallForceKeepsTheWorkingCopyOnFailure(t *testing.T) {
+	source, extensionsDir := newExtensionSource(t)
+	binary := filepath.Join(source, "sabx-foo")
+	steps := []struct {
+		source    string // content of the binary in the source, "" for no binary
+		installed string // content of the installed binary after the install
+	}{
+		{source: "v1", installed: "v1"},
+		{source: "", installed: "v1"},
+		{source: "v2", installed: "v2"},
 	}
-	if _, err := Install(source, true); err == nil {
-		t.Fatal("install --force of a source without a binary succeeded")
-	}
-	check("failed install --force", "v1")
+	for _, step := range steps {
+		if err := os.RemoveAll(binary); err != nil {
+			t.Fatal(err)
+		}
+		if step.source != "" {
+			if err := os.WriteFile(binary, []byte(step.source), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := Install(source, true); (err != nil) != (step.source == "") {
+			t.Fatalf("install --force of %q: error = %v", step.source, err)
+		}
 
-	writeBinary("v2")
-	if _, err := Install(source, true); err != nil {
-		t.Errorf("install --force: %v", err)
+		got, err := os.ReadFile(filepath.Join(extensionsDir, "foo", "sabx-foo"))
+		if string(got) != step.installed {
+			t.Errorf("binary after install --force of %q = %q (%v), want %q", step.source, got, err, step.installed)
+		}
+		if ext, err := Resolve("foo"); err != nil || ext.Binary != filepath.Join(extensionsDir, "foo", "sabx-foo") {
+			t.Errorf("extension after install --force of %q = %+v (%v)", step.source, ext, err)
+		}
+		if folders, err := os.ReadDir(extensionsDir); err != nil || len(folders) != 1 {
+			t.Errorf("folders after install --force of %q = %v (%v), want one", step.source, folders, err)
+		}
 	}
-	check("install --force", "v2")
 }

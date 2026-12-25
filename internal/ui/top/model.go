@@ -93,7 +93,7 @@ func (m model) View() string {
 	}
 
 	if m.queue != nil {
-		b.WriteString(fmt.Sprintf(" status: %s\n", m.queue.Summary()))
+		fmt.Fprintf(&b, " status: %s\n", m.queue.Summary())
 		b.WriteString(fmt.Sprintf(" queue: %d items, eta=%s, mbleft=%s\n", len(m.queue.Slots), m.queue.TimeLeft, m.queue.MBLeft))
 		b.WriteString(" -------------------------------------------------------------\n")
 		for _, slot := range m.queue.Slots {
