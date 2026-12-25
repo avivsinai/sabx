@@ -122,7 +122,7 @@ Run `sabx <command> --help` for details. Key groups mirror the SABnzbd UI:
 - `dump`: export sanitized configuration or live state snapshots.
 - `top`: Bubble Tea dashboard for real-time queue and history monitoring.
 - `extension`: install/list/remove `sabx-<name>` extensions (GitHub repos or local).
-- `doctor`: connectivity & health checks.
+- `doctor`: connectivity & health checks; exits 1 if a check fails.
 
 ## API Parity Checklist
 

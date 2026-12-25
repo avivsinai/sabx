@@ -58,6 +58,11 @@ A change that SABnzbd refuses exits 1 with its message. Exceptions: `pause` and
 `resume` also succeed for an unknown ID. `move` can change the priority of the
 item to match its new neighbours.
 
+While SABnzbd fetches an NZB by URL, and in the history if the fetch failed, the
+item has the URL as its name. `sabx` shows only the host of that URL, because the
+rest can hold the API key of the indexer. The same holds for a URL in a warning
+or in a failure message.
+
 ### Item file operations
 ```bash
 sabx queue item files <nzo-id>                              # List NZF files
@@ -111,14 +116,14 @@ sabx logs list --lines 100        # More lines
 sabx logs tail                    # Last entries
 sabx logs tail --follow           # Poll for new lines (every 10s; each poll downloads the whole log)
 
-sabx doctor                       # Connectivity & health checks
+sabx doctor                       # Connectivity & health checks; exits 1 if one fails
 ```
 
 ## Speed Control
 
 ```bash
 sabx speed status                 # Current speed and limits
-sabx speed status --json          # For scripting
+sabx speed status --json          # For scripting (limit_kbps is empty for no limit)
 sabx speed limit --rate <value>   # Set speed limit
 sabx speed limit --rate 50%       # Percentage of max
 sabx speed limit --rate 800K      # Kilobytes per second
@@ -223,6 +228,8 @@ sabx notifications test desktop   # Desktop notification
 sabx notifications test windows   # Windows notification
 sabx notifications test script    # Notification script
 ```
+
+A failed test exits 1, also with `--json`.
 
 ## Quota
 

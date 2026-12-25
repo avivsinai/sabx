@@ -26,7 +26,7 @@ func speedStatusCmd() *cobra.Command {
 		Use:     "status",
 		Aliases: []string{"show"},
 		Short:   jsonShort("Display current speed information"),
-		Long:    appendJSONLong("Returns SABnzbd's reported download rate and limit state."),
+		Long:    appendJSONLong("Returns SABnzbd's reported download rate and limit state. In the --json output, limit_kbps is empty if there is no limit or SABnzbd did not report one."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
 			if err != nil {

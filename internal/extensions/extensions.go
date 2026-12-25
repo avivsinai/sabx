@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -83,6 +85,12 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 		}
 	}
 
+	// Ctrl-C also stops git; stay alive to remove the unfinished copy. A second
+	// Ctrl-C kills sabx.
+	interrupted, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	context.AfterFunc(interrupted, stop)
+
 	// Prepare the new copy beside the installed one, so that a failure leaves
 	// the installed one as it is.
 	stagingDir, err := os.MkdirTemp(dirs.extensionsDir, ".install-*")
@@ -95,15 +103,17 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 
 	switch installKind {
 	case "git":
-		if err := cloneRepo(repoURL, newDir); err != nil {
-			return InstalledExtension{}, err
-		}
+		err = cloneRepo(repoURL, newDir)
 	case "local":
-		if err := copyLocalDirectory(repoURL, newDir); err != nil {
-			return InstalledExtension{}, err
-		}
+		err = copyLocalDirectory(interrupted, repoURL, newDir)
 	default:
-		return InstalledExtension{}, fmt.Errorf("unsupported source kind %q", installKind)
+		err = fmt.Errorf("unsupported source kind %q", installKind)
+	}
+	if interrupted.Err() != nil {
+		return InstalledExtension{}, errors.New("interrupted")
+	}
+	if err != nil {
+		return InstalledExtension{}, err
 	}
 
 	binaryPath, err := findBinary(newDir, name)
@@ -424,7 +434,7 @@ func cloneRepo(url, target string) error {
 	return cmd.Run()
 }
 
-func copyLocalDirectory(src, dst string) error {
+func copyLocalDirectory(ctx context.Context, src, dst string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
@@ -433,13 +443,16 @@ func copyLocalDirectory(src, dst string) error {
 		return err
 	}
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if entry.Name() == ".git" {
 			continue
 		}
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 		if entry.IsDir() {
-			if err := copyLocalDirectory(srcPath, dstPath); err != nil {
+			if err := copyLocalDirectory(ctx, srcPath, dstPath); err != nil {
 				return err
 			}
 			continue
