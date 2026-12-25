@@ -276,6 +276,6 @@ All commands support:
 ## Environment Variables
 
 - `SABX_BASE_URL` — SABnzbd server URL
-- `SABX_API_KEY` — API key (prefer keyring)
+- `SABX_API_KEY` — API key; bypasses the keyring (prefer keyring, use this when it does not answer)
 - `SABX_CONFIG_DIR` — Config directory override
 - `SABX_ALLOW_INSECURE_STORE` — Allow file-based credential storage

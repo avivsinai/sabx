@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/99designs/keyring"
+	"golang.org/x/term"
 )
 
 const serviceName = "sabx"
@@ -24,7 +25,10 @@ const (
 	envFileDir       = "SABX_KEYRING_FILE_DIR"
 )
 
-const keyringTimeout = 60 * time.Second
+const (
+	keyringTimeoutHeadless    = 3 * time.Second
+	keyringTimeoutInteractive = 60 * time.Second
+)
 
 // ErrKeyringTimeout indicates a keyring operation timed out.
 var ErrKeyringTimeout = errors.New("keyring operation timed out")
@@ -35,7 +39,8 @@ var ErrNotFound = os.ErrNotExist
 // Store manages credential persistence backed by the OS keyring or an
 // encrypted file fallback.
 type Store struct {
-	kr keyring.Keyring
+	kr       keyring.Keyring
+	fileOnly bool
 }
 
 type openOptions struct {
@@ -81,6 +86,8 @@ func WithFileDir(dir string) Option {
 func Open(opts ...Option) (*Store, error) {
 	cfg := keyring.Config{
 		ServiceName: serviceName,
+		// Without this, macOS trusts no application with a new item, not even sabx.
+		KeychainTrustApplication: true,
 	}
 
 	settings := openOptions{}
@@ -107,7 +114,11 @@ func Open(opts ...Option) (*Store, error) {
 		}
 	}
 
-	kr, err := keyring.Open(cfg)
+	var kr keyring.Keyring
+	err := withTimeout(func() (openErr error) {
+		kr, openErr = keyring.Open(cfg)
+		return openErr
+	})
 	if err != nil {
 		if errors.Is(err, keyring.ErrNoAvailImpl) && !usesFileBackend(cfg.AllowedBackends) {
 			return nil, fmt.Errorf("open keyring: %w (set %s=1 or rerun with --allow-insecure-store to permit encrypted file fallback)", err, envAllowInsecure)
@@ -115,7 +126,8 @@ func Open(opts ...Option) (*Store, error) {
 		return nil, fmt.Errorf("open keyring: %w", err)
 	}
 
-	return &Store{kr: kr}, nil
+	fileOnly := len(cfg.AllowedBackends) == 1 && cfg.AllowedBackends[0] == keyring.FileBackend
+	return &Store{kr: kr, fileOnly: fileOnly}, nil
 }
 
 // Save persists a SABnzbd API key.
@@ -124,13 +136,11 @@ func (s *Store) Save(profile, baseURL, apiKey string) error {
 		return errors.New("secret store not initialized")
 	}
 
-	return s.withTimeout(func() error {
-		return withKeychainLock(func() error {
-			return s.kr.Set(keyring.Item{
-				Key:   keyFor(profile, baseURL),
-				Data:  []byte(apiKey),
-				Label: fmt.Sprintf("sabx profile %s API key", sanitize(profile)),
-			})
+	return s.withKeyring(func() error {
+		return s.kr.Set(keyring.Item{
+			Key:   keyFor(profile, baseURL),
+			Data:  []byte(apiKey),
+			Label: fmt.Sprintf("sabx profile %s API key", sanitize(profile)),
 		})
 	})
 }
@@ -142,12 +152,10 @@ func (s *Store) Load(profile, baseURL string) (string, error) {
 	}
 
 	var item keyring.Item
-	err := s.withTimeout(func() error {
-		return withKeychainLock(func() error {
-			var getErr error
-			item, getErr = s.kr.Get(keyFor(profile, baseURL))
-			return getErr
-		})
+	err := s.withKeyring(func() error {
+		var getErr error
+		item, getErr = s.kr.Get(keyFor(profile, baseURL))
+		return getErr
 	})
 	if err != nil {
 		if errors.Is(err, keyring.ErrKeyNotFound) {
@@ -164,10 +172,8 @@ func (s *Store) Delete(profile, baseURL string) error {
 		return errors.New("secret store not initialized")
 	}
 
-	err := s.withTimeout(func() error {
-		return withKeychainLock(func() error {
-			return s.kr.Remove(keyFor(profile, baseURL))
-		})
+	err := s.withKeyring(func() error {
+		return s.kr.Remove(keyFor(profile, baseURL))
 	})
 	if errors.Is(err, keyring.ErrKeyNotFound) {
 		return nil
@@ -209,20 +215,51 @@ func DeleteAPIKey(profile, baseURL string, opts ...Option) error {
 	return store.Delete(profile, baseURL)
 }
 
-func (s *Store) withTimeout(fn func() error) error {
+func (s *Store) withKeyring(fn func() error) error {
+	return withTimeout(func() error {
+		if s.fileOnly {
+			return fn()
+		}
+		return withKeychainLock(fn)
+	})
+}
+
+// withTimeout gives up on fn at the keyring time limit. An fn that never
+// returns is left behind; the process exits soon after the error.
+func withTimeout(fn func() error) error {
+	limit := keyringTimeoutInteractive
+	if headless() {
+		limit = keyringTimeoutHeadless
+	}
+
 	ch := make(chan error, 1)
 	go func() {
 		ch <- fn()
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), keyringTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	select {
 	case err := <-ch:
 		return err
 	case <-ctx.Done():
-		return ErrKeyringTimeout
+		return fmt.Errorf("%w after %s: it may be waiting for an unlock prompt, or another sabx process may be using it; answer the prompt or stop that process, and retry. To run commands without the keyring, set SABX_API_KEY", ErrKeyringTimeout, limit)
+	}
+}
+
+// headless reports whether nobody can answer an unlock prompt: there is no
+// terminal, and no desktop session that belongs to this process.
+func headless() bool {
+	switch {
+	case term.IsTerminal(int(os.Stdin.Fd())):
+		return false
+	case envEnabled(os.Getenv("CI")):
+		return true
+	case runtime.GOOS == "darwin" || runtime.GOOS == "windows":
+		return os.Getenv("SSH_CONNECTION") != ""
+	default:
+		return os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 	}
 }
 

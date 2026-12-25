@@ -198,6 +198,8 @@ func resolveConnection(cfg *config.Config) (profile, baseURL, apiKey string, err
 		if keyErr != nil {
 			if profileCfg.APIKey != "" {
 				apiKey = profileCfg.APIKey
+			} else if errors.Is(keyErr, auth.ErrKeyringTimeout) {
+				return profile, baseURL, apiKey, fmt.Errorf("read the api key for profile %q: %w", profileOrDefault(profile), keyErr)
 			} else {
 				return profile, baseURL, apiKey, fmt.Errorf("api key not found for profile %q: %w", profileOrDefault(profile), keyErr)
 			}
