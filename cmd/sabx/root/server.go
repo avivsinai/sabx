@@ -177,9 +177,9 @@ func serverTestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			server, ok := findServerConfig(configs, target)
-			if !ok {
-				return fmt.Errorf("server %q not found", target)
+			server, err := findServerConfig(configs, target)
+			if err != nil {
+				return err
 			}
 
 			params := sabapi.ServerTestParams{
@@ -343,13 +343,26 @@ func serverRepairCmd() *cobra.Command {
 	return cmd
 }
 
-func findServerConfig(configs []sabapi.ServerConfig, name string) (sabapi.ServerConfig, bool) {
+func findServerConfig(configs []sabapi.ServerConfig, name string) (sabapi.ServerConfig, error) {
+	var match sabapi.ServerConfig
+	var names []string
 	for _, cfg := range configs {
+		if cfg.Name == name {
+			return cfg, nil
+		}
 		if strings.EqualFold(cfg.Name, name) || strings.EqualFold(cfg.DisplayName, name) {
-			return cfg, true
+			match = cfg
+			names = append(names, cfg.Name)
 		}
 	}
-	return sabapi.ServerConfig{}, false
+	switch len(names) {
+	case 0:
+		return match, fmt.Errorf("server %q not found", name)
+	case 1:
+		return match, nil
+	default:
+		return match, fmt.Errorf("%q matches more than one server; use the name: %s", name, strings.Join(names, ", "))
+	}
 }
 
 func humanBytes(value float64) string {

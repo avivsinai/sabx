@@ -1,6 +1,7 @@
 package root
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -191,5 +192,40 @@ func TestQueueShowsTimeLeftAsETA(t *testing.T) {
 	}
 	if out := runQueueCmd(t, sab, queueItemShowCmd(), "A"); !strings.Contains(out, "ETA: 1:02:03") {
 		t.Errorf("queue item show does not show the time left:\n%s", out)
+	}
+}
+
+func TestQueuePurgeAndSortPrintAReceipt(t *testing.T) {
+	// B finishes between the read and the delete.
+	sab := func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("name") {
+		case "delete":
+			_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["A"]}`)
+		case "sort":
+			_, _ = io.WriteString(w, `{"status":true}`)
+		default:
+			_, _ = io.WriteString(w, `{"queue":{"slots":[{"nzo_id":"A"},{"nzo_id":"B"}]}}`)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(sab))
+	defer server.Close()
+	client, err := sabapi.NewClient(server.URL, "apikey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for args, want := range map[string]string{
+		"purge --all":     `{"deleted":["A"]}`,
+		"sort eta --desc": `{"direction":"desc","sort":"eta"}`,
+	} {
+		var out, got bytes.Buffer
+		cmd := queueCmd()
+		cmd.SetArgs(strings.Fields(args))
+		app := &cobraext.App{Client: client, Printer: &output.Printer{JSON: true, Out: &out, Err: io.Discard}}
+		if err := cmd.ExecuteContext(cobraext.WithApp(context.Background(), app)); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Compact(&got, out.Bytes()); err != nil || strings.TrimSpace(got.String()) != want {
+			t.Errorf("queue %s --json printed %q, want %s", args, out.String(), want)
+		}
 	}
 }

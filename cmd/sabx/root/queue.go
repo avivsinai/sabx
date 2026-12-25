@@ -41,7 +41,7 @@ func queueListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: jsonShort("List queue entries"),
-		Long:  appendJSONLong("Lists queue items, optionally filtering by search term or active download state."),
+		Long:  appendJSONLong("Lists queue items, optionally filtering by search term or active download state. In the --json output, limit_kbps is empty if there is no speed limit or SABnzbd did not report one."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
 			if err != nil {
@@ -328,8 +328,9 @@ func queuePurgeCmd() *cobra.Command {
 			}
 			// SABnzbd's own purge action always deletes the data. The ids travel
 			// in the URL, so a long queue needs more than one request.
+			deleted := []string{}
 			for chunk := range slices.Chunk(ids, 100) {
-				err := app.Client.QueueDelete(ctx, chunk, deleteData)
+				removed, err := app.Client.QueueDelete(ctx, chunk, deleteData)
 				var refused *sabapi.RefusedError
 				if errors.As(err, &refused) && refused.Reason == "" {
 					continue // these jobs left the queue after the read
@@ -337,8 +338,12 @@ func queuePurgeCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				deleted = append(deleted, removed...)
 			}
-			return nil
+			if app.Printer.JSON {
+				return app.Printer.Print(map[string]any{"deleted": deleted})
+			}
+			return app.Printer.Print(fmt.Sprintf("Deleted %d items", len(deleted)))
 		},
 	}
 	cmd.Flags().BoolVar(&purgeAll, "all", false, "Purge every queue entry")
@@ -420,7 +425,7 @@ func queueItemShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <nzo-id>",
 		Short: jsonShort("Show detailed information for an item"),
-		Long:  appendJSONLong("Displays full queue slot metadata, including stage logs."),
+		Long:  appendJSONLong("Displays full queue slot metadata."),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := args[0]
@@ -440,15 +445,8 @@ func queueItemShowCmd() *cobra.Command {
 				return app.Printer.Print(slot)
 			}
 
-			var b strings.Builder
-			fmt.Fprintf(&b, "%s\nCategory: %s\nPriority: %s\nStatus: %s\nMB: %s\nMB Left: %s\nETA: %s", slot.Filename, slot.Category, priorityLabel(slot.Priority), slot.Status, slot.MB, slot.MBLeft, slot.TimeLeft)
-			if len(slot.StageLog) > 0 {
-				b.WriteString("\nStages:")
-				for _, entry := range slot.StageLog {
-					fmt.Fprintf(&b, "\n- %s: %s", entry.Stage, entry.Log)
-				}
-			}
-			return app.Printer.Print(b.String())
+			text := fmt.Sprintf("%s\nCategory: %s\nPriority: %s\nStatus: %s\nMB: %s\nMB Left: %s\nETA: %s", slot.Filename, slot.Category, priorityLabel(slot.Priority), slot.Status, slot.MB, slot.MBLeft, slot.TimeLeft)
+			return app.Printer.Print(text)
 		},
 	}
 	return cmd
@@ -506,7 +504,8 @@ func queueItemDeleteCmd() *cobra.Command {
 			}
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
-			return app.Client.QueueDelete(ctx, []string{args[0]}, deleteData)
+			_, err = app.Client.QueueDelete(ctx, []string{args[0]}, deleteData)
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&deleteData, "with-data", false, "Also delete already downloaded data")
@@ -906,7 +905,13 @@ func queueSortCmd() *cobra.Command {
 			}
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
-			return app.Client.QueueSort(ctx, sortKey, dir)
+			if err := app.Client.QueueSort(ctx, sortKey, dir); err != nil {
+				return err
+			}
+			if app.Printer.JSON {
+				return app.Printer.Print(map[string]any{"sort": criteria, "direction": dir})
+			}
+			return app.Printer.Print(fmt.Sprintf("Sorted the queue by %s (%s)", criteria, dir))
 		},
 	}
 	cmd.Flags().BoolVar(&desc, "desc", false, "Sort descending")

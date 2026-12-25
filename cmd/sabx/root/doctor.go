@@ -1,6 +1,7 @@
 package root
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -10,6 +11,7 @@ func doctorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: jsonShort("Diagnose connectivity issues"),
+		Long:  appendJSONLong("Checks that SABnzbd answers and that the queue is readable. Exits non-zero if a check fails."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, err := getApp(cmd)
 			if err != nil {
@@ -23,21 +25,28 @@ func doctorCmd() *cobra.Command {
 
 			checks := map[string]string{}
 
-			if version, err := app.Client.Version(ctx); err == nil {
+			version, versionErr := app.Client.Version(ctx)
+			if versionErr == nil {
 				checks["version"] = version.Version
 			} else {
-				checks["version_error"] = err.Error()
+				checks["version_error"] = versionErr.Error()
+				versionErr = fmt.Errorf("version check failed: %w", versionErr)
 			}
 
-			if queue, err := app.Client.Queue(ctx, 0, 1, ""); err == nil {
+			queue, queueErr := app.Client.Queue(ctx, 0, 1, "")
+			if queueErr == nil {
 				checks["status"] = queue.Summary()
 				checks["queue_accessible"] = fmt.Sprintf("slots=%d", len(queue.Slots))
 			} else {
-				checks["status_error"] = err.Error()
-				checks["queue_error"] = err.Error()
+				checks["status_error"] = queueErr.Error()
+				checks["queue_error"] = queueErr.Error()
+				queueErr = fmt.Errorf("queue check failed: %w", queueErr)
 			}
 
-			return app.Printer.Print(checks)
+			if err := app.Printer.Print(checks); err != nil {
+				return err
+			}
+			return errors.Join(versionErr, queueErr)
 		},
 	}
 	return cmd

@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `config set <section> --name <item>` changes the named item. Before, it left the item unchanged and created a new one named after each key. A server is found by its name, or by its display name if only one server has it. Without `--name`, `config set` on `servers`, `rss`, `categories` or `sorters` is now an error.
 - `rss add` creates the feed enabled. The setting is `enable`, not `enabled`.
 - `categories add <name>` without options creates the category, and `--set key=` clears a value. Before, both printed success and changed nothing.
-- `config set --name`, `rss set`, `categories set` and the matching `delete` commands now fail for an unknown item or a section without named items, and `set` fails for an unknown key. Before, `set` created a new item and `delete` printed success. `categories delete` accepts any letter case.
+- `config set --name`, `rss set`, `categories set` and the matching `delete` commands now fail for an unknown item or a section without named items, and `set` fails for an unknown key. Before, `set` created a new item and `delete` printed success. `categories delete` accepts any letter case, also for a name that a hand-edited sabnzbd.ini stores with capital letters.
 - `speed status`, `whoami`, `doctor` and `top` show the paused state, the speed and the limit of the server. Before, they showed `paused=false` and an empty or zero speed also for a paused or busy server. The last line of `status` and `queue list` changes too, because its limit was a percentage without a unit. All now print one form: `paused=true speed=1234.00KB/s limit=5120.00KB/s`, with `limit=none` for no limit and `-` for a value that the server did not send.
 - `status --json` and `dump state` fill the `status` object, which was always empty, and add `speedlimit_abs` (bytes per second) to it. `limit_kbps` in `speed status --json` and `queue list --json` is the limit in KB/s, empty for no limit; in `queue list` it was the percentage. `speed_limit` and `queue_limit` stay the percentage.
 - `paused` and `kbpersec` are gone from the queue items in `--json` output. SABnzbd does not send them, so `paused` was `false` also for a paused item; read `status`.
@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A keyring that does not answer no longer holds `sabx` for 60 seconds when nobody can answer a prompt (no terminal, and a CI or SSH session or, on Linux, no display): the limit is now 3 seconds. It also covers opening the keyring, which had no limit. The error names the likely causes and `SABX_API_KEY`, which bypasses the keyring; before, it said that the API key was not found.
 - With `SABX_KEYRING_BACKEND=file`, the encrypted file store no longer waits for another `sabx` process that is using the macOS Keychain.
 - On macOS, `login` makes `sabx` a trusted application of the new Keychain item. Before, the item trusted no application. An existing item does not change; run `sabx logout` and then `sabx login` to replace it.
+- `queue list`, `history list`, `status`, `top` and `dump state` show only the host of a URL in a job name. SABnzbd uses the full URL as the name while it fetches an NZB and after a failed fetch, and that URL can hold the API key of an indexer.
+- `server test` fails and lists the matching servers if several have the given display name. Before, it tested the first one.
+- `doctor` exits 1 if a check fails, and `notifications test --json` exits 1 if the test failed. Both still print the result. Before, both exited 0, so a script that ignored the output saw a success.
+- `queue purge` and `queue sort` print what they did. With `--json`, `queue purge` prints the IDs of the deleted items in `deleted`. Before, both printed nothing.
+- Ctrl-C during `extension install` leaves no `.install-*` folder behind.
+- `stage_log` is gone from the queue items in `--json` output. SABnzbd does not send it, so it was always `null`.
 
 ### Removed
 - `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.

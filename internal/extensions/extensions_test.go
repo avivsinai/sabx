@@ -2,7 +2,9 @@ package extensions
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -156,5 +158,31 @@ func TestInstallForceKeepsTheWorkingCopyOnFailure(t *testing.T) {
 		if folders, err := os.ReadDir(extensionsDir); err != nil || len(folders) != 1 {
 			t.Errorf("folders after install --force of %q = %v (%v), want one", step.source, folders, err)
 		}
+	}
+}
+
+func TestInterruptedInstallLeavesNoFolder(t *testing.T) {
+	if os.Getenv("SABX_TEST_INTERRUPT") != "" {
+		_, err := Install("owner/sabx-foo", false)
+		t.Skipf("install returned: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script as git")
+	}
+
+	// Ctrl-C reaches sabx and git, because both are in the foreground group.
+	_, extensionsDir := newExtensionSource(t)
+	bin := t.TempDir()
+	git := "#!/bin/sh\nfor target; do :; done\nmkdir \"$target\"\nkill -INT $PPID\nexit 130\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SABX_TEST_INTERRUPT", "1")
+	// The signal can kill this process before Install returns.
+	out, _ := exec.Command(os.Args[0], "-test.run=^TestInterruptedInstallLeavesNoFolder$", "-test.v").CombinedOutput()
+
+	if folders, err := os.ReadDir(extensionsDir); err != nil || len(folders) != 0 {
+		t.Errorf("folders after an interrupted install = %v (%v), want none\n%s", folders, err, out)
 	}
 }

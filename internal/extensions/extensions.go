@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -83,6 +85,10 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 		}
 	}
 
+	// Ctrl-C also stops git; stay alive to remove the unfinished copy.
+	interrupted, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	// Prepare the new copy beside the installed one, so that a failure leaves
 	// the installed one as it is.
 	stagingDir, err := os.MkdirTemp(dirs.extensionsDir, ".install-*")
@@ -104,6 +110,10 @@ func Install(source string, overwrite bool) (InstalledExtension, error) {
 		}
 	default:
 		return InstalledExtension{}, fmt.Errorf("unsupported source kind %q", installKind)
+	}
+
+	if interrupted.Err() != nil {
+		return InstalledExtension{}, errors.New("interrupted")
 	}
 
 	binaryPath, err := findBinary(newDir, name)

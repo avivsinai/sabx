@@ -23,6 +23,7 @@ type smokeCommand struct {
 	Args        []string
 	Description string
 	ExpectJSON  bool
+	Refused     bool // SABnzbd must refuse it: exit 1, with JSON output
 	Fixture     string
 }
 
@@ -84,15 +85,17 @@ func main() {
 		{
 			Name:        "notifications-email",
 			Args:        []string{"notifications", "test", "email"},
-			Description: "Exercise test_email notification endpoint",
+			Description: "Exercise test_email notification endpoint without its settings",
 			ExpectJSON:  true,
+			Refused:     true,
 			Fixture:     "notifications-email.json",
 		},
 		{
 			Name:        "notifications-pushover",
 			Args:        []string{"notifications", "test", "pushover"},
-			Description: "Exercise test_pushover notification endpoint",
+			Description: "Exercise test_pushover notification endpoint without its settings",
 			ExpectJSON:  true,
+			Refused:     true,
 			Fixture:     "notifications-pushover.json",
 		},
 		{
@@ -163,7 +166,11 @@ func main() {
 	for _, cmd := range commands {
 		res := runSmokeCommand(binPath, *baseURL, *apiKey, *timeout, cmd)
 		report.Commands = append(report.Commands, res)
-		if res.ExitCode != 0 {
+		failed := res.ExitCode != 0
+		if cmd.Refused {
+			failed = res.ExitCode != 1 || res.ParsedJSON == nil
+		}
+		if failed {
 			report.Failures++
 			if *failFast {
 				break
@@ -213,6 +220,9 @@ func main() {
 
 	if report.Failures > 0 {
 		fmt.Fprintf(os.Stderr, "%d smoke command(s) failed\n", report.Failures)
+		if cleanup != nil {
+			cleanup() // os.Exit skips the deferred call
+		}
 		os.Exit(1)
 	}
 }
@@ -229,7 +239,7 @@ const smokeNZB = `<?xml version="1.0" encoding="UTF-8"?>
 // smokeQueue adds two jobs, changes them, and reads the queue back after each
 // change, because an exit code does not prove that SABnzbd applied it. It
 // returns the last command, marked as failed if a check failed.
-func smokeQueue(run func(args ...string) commandReport) commandReport {
+func smokeQueue(run func(args ...string) commandReport) (res commandReport) {
 	dir, err := os.MkdirTemp("", "sabx-smoke-nzb-*")
 	if err != nil {
 		return commandReport{Name: "queue-readback", ExitCode: -1, Err: err.Error()}
@@ -239,6 +249,13 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 	const jobA, jobB = "sabx-smoke-a", "sabx-smoke-b"
 	ids := map[string]string{}
 	purge := []string{"queue", "purge", "--search", "sabx-smoke-", "--with-data"}
+	defer func() {
+		if res.ExitCode != 0 {
+			run(purge...)
+			run("status", "orphans", "delete", jobA)
+			run("queue", "resume")
+		}
+	}()
 	steps := []struct {
 		args    []string
 		want    string // the smoke jobs in queue order, with their priority
@@ -259,7 +276,6 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 		{args: []string{"queue", "resume"}},
 	}
 
-	var res commandReport
 	for _, step := range steps {
 		args := slices.Clone(step.args)
 		for i, arg := range args {
@@ -341,7 +357,7 @@ func smokeQueue(run func(args ...string) commandReport) commandReport {
 // smokeNamedConfig changes one server, category and feed, and reads the section
 // back with its list command after each change. It returns the last command,
 // marked as failed if a check failed.
-func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey string) commandReport {
+func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey string) (res commandReport) {
 	fail := func(err error) commandReport {
 		return commandReport{Name: "named-config-readback", ExitCode: -1, Err: err.Error()}
 	}
@@ -356,6 +372,13 @@ func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey st
 	if err := client.ConfigSet(context.Background(), "servers", "sabx-smoke", server); err != nil {
 		return fail(err)
 	}
+	defer func() {
+		if res.ExitCode != 0 {
+			run("config", "delete", "servers", "--name", "sabx-smoke")
+			run("categories", "delete", "sabx-smoke")
+			run("rss", "delete", "sabx-smoke")
+		}
+	}()
 
 	// Names that the lists had before the run.
 	known := map[string]bool{}
@@ -397,7 +420,6 @@ func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey st
 		{args: "rss delete sabx-smoke", list: "rss list", field: "enabled"},
 	}
 
-	var res commandReport
 	for _, step := range steps {
 		res = run(strings.Fields(step.args)...)
 		if step.refused != (res.ExitCode != 0) {

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,7 +176,17 @@ func decodeReply(body io.Reader, dest any) error {
 	return json.Unmarshal(data, dest)
 }
 
-// Queue returns current queue state.
+// jobURL matches a URL up to the end of a job name.
+var jobURL = regexp.MustCompile(`(?is)(https?://)(?:[^/?#]*@)?([^/?#]*).*`)
+
+// redactJobURL keeps only the host of a URL in a job name. SABnzbd names a job
+// after its URL while it fetches the NZB, and also when the fetch failed. The
+// API key of the indexer can be in the query or in the path.
+func redactJobURL(name string) string {
+	return jobURL.ReplaceAllString(name, "${1}${2}/"+redactedAPIKeyValue)
+}
+
+// Queue returns current queue state, with redactJobURL applied to the names.
 func (c *Client) Queue(ctx context.Context, start, limit int, search string) (*QueueResponse, error) {
 	params := url.Values{}
 	if start > 0 {
@@ -191,6 +202,10 @@ func (c *Client) Queue(ctx context.Context, start, limit int, search string) (*Q
 	var resp QueueEnvelope
 	if err := c.call(ctx, "queue", params, &resp); err != nil {
 		return nil, err
+	}
+	for i := range resp.Queue.Slots {
+		slot := &resp.Queue.Slots[i]
+		slot.Filename = redactJobURL(slot.Filename)
 	}
 	return &resp.Queue, nil
 }
@@ -258,10 +273,6 @@ type QueueSlot struct {
 	Category   string `json:"cat"`
 	Script     string `json:"script"`
 	TimeLeft   string `json:"timeleft"`
-	StageLog   []struct {
-		Stage string `json:"stage"`
-		Log   string `json:"log"`
-	} `json:"stage_log"`
 }
 
 // QueueAction executes queue-affecting commands.
@@ -424,16 +435,21 @@ func (c *Client) QueueResume(ctx context.Context, id string) error {
 	return c.QueueAction(ctx, "resume", params)
 }
 
-// QueueDelete removes an item.
-func (c *Client) QueueDelete(ctx context.Context, ids []string, withData bool) error {
+// QueueDelete removes items and returns the IDs that SABnzbd removed.
+func (c *Client) QueueDelete(ctx context.Context, ids []string, withData bool) ([]string, error) {
 	params := url.Values{}
+	params.Set("name", "delete")
 	if len(ids) > 0 {
 		params.Set("value", strings.Join(ids, ","))
 	}
 	if withData {
 		params.Set("del_files", "1")
 	}
-	return c.QueueAction(ctx, "delete", params)
+	var resp struct {
+		NZOIDs []string `json:"nzo_ids"`
+	}
+	err := c.call(ctx, "queue", params, &resp)
+	return resp.NZOIDs, err
 }
 
 // QueueSetPriority sets item priority (-1 low,0 normal,1 high,2 force).
@@ -516,6 +532,7 @@ func (c *Client) QueueSort(ctx context.Context, sortCrit, direction string) erro
 
 // History fetches SAB history. It drops the "Source" stage: for a job added by
 // URL that stage is the full URL, which usually holds the indexer's API key.
+// The names get redactJobURL for the same reason.
 func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
 	params := url.Values{}
 	if failed {
@@ -531,6 +548,7 @@ func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryR
 	}
 	for i := range resp.History.Slots {
 		slot := &resp.History.Slots[i]
+		slot.Name = redactJobURL(slot.Name)
 		slot.StageLog = slices.DeleteFunc(slot.StageLog, func(s HistoryStage) bool { return s.Name == "Source" })
 	}
 	return &resp.History, nil
@@ -700,13 +718,10 @@ func (c *Client) ConfigItems(ctx context.Context, section string) ([]map[string]
 	return resp.Config[section], nil
 }
 
-// configItem finds an item by its name, or by the display name that a server
-// also has. Display names are not unique, so one that several servers share is
-// an error.
+// configItem finds an item by its name, by the display name that a server also
+// has, or by a category name in another letter case. Several matches are an
+// error.
 func (c *Client) configItem(ctx context.Context, section, name string) (map[string]any, error) {
-	if section == "categories" {
-		name = strings.ToLower(name) // SABnzbd stores category names in lower case.
-	}
 	items, err := c.ConfigItems(ctx, section)
 	if err != nil {
 		return nil, err
@@ -718,7 +733,8 @@ func (c *Client) configItem(ctx context.Context, section, name string) (map[stri
 			return item, nil
 		}
 		names = append(names, fmt.Sprint(item["name"]))
-		if item["displayname"] == name {
+		sameCategory := section == "categories" && strings.EqualFold(fmt.Sprint(item["name"]), name)
+		if item["displayname"] == name || sameCategory {
 			match = item
 			matches = append(matches, fmt.Sprint(item["name"]))
 		}
@@ -739,6 +755,12 @@ func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props m
 	if err != nil {
 		return err
 	}
+	itemName := fmt.Sprint(item["name"])
+	// SABnzbd keeps the case of a category in a hand-edited sabnzbd.ini, but an
+	// update looks for the name in lower case and creates it if it is unknown.
+	if section == "categories" && itemName != strings.ToLower(itemName) {
+		return fmt.Errorf("SABnzbd cannot update category %q, because its name is not in lower case; delete it and add it again", itemName)
+	}
 	// An RSS filter action has parameters that are not feed keys.
 	filterAction := section == "rss" && props["filter_action"] != ""
 	// These select the item; SABnzbd would create one named by "keyword".
@@ -754,7 +776,7 @@ func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props m
 	if quota, ok := item["quota"].(string); ok && !values.Has("quota") {
 		values.Set("quota", quota)
 	}
-	return c.ConfigSet(ctx, section, fmt.Sprint(item["name"]), values)
+	return c.ConfigSet(ctx, section, itemName, values)
 }
 
 // ConfigDeleteItem deletes an item of a named section. SABnzbd itself reports
