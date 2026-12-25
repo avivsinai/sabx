@@ -2,6 +2,7 @@ package root
 
 import (
 	"log"
+	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -26,6 +27,16 @@ func TestResolveConnectionStopsWaitingForKeyringOpen(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SABX_API_KEY", "")
 	t.Setenv("SABX_KEYRING_BACKEND", "wincred") // never the real Keychain
+	stdin, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realStdin := os.Stdin
+	os.Stdin = stdin
+	defer func() {
+		os.Stdin = realStdin
+		_ = stdin.Close()
+	}()
 	baseURLFlag = "http://example.com"
 	keyring.Debug = true
 	logOutput := log.Writer()

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -26,6 +27,16 @@ func (silentKeyring) Get(string) (keyring.Item, error) {
 func TestHeadlessLoadStopsWaitingForSilentKeyring(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CI", "true")
+	stdin, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realStdin := os.Stdin
+	os.Stdin = stdin
+	defer func() {
+		os.Stdin = realStdin
+		_ = stdin.Close()
+	}()
 
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
