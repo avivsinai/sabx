@@ -22,11 +22,7 @@ func whoamiCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
-			version, err := app.Client.Version(ctx)
-			if err != nil {
-				return err
-			}
-			status, err := app.Client.Status(ctx)
+			queue, err := app.Client.Queue(ctx, 0, 1, "")
 			if err != nil {
 				return err
 			}
@@ -35,15 +31,15 @@ func whoamiCmd() *cobra.Command {
 				payload := map[string]any{
 					"profile":     app.ProfileName,
 					"base_url":    app.BaseURL,
-					"version":     version.Version,
-					"paused":      status.Paused,
-					"speed_kbps":  status.Speed,
-					"speed_limit": status.SpeedLimit,
+					"version":     queue.Version,
+					"paused":      queue.Paused,
+					"speed_kbps":  queue.Speed,
+					"speed_limit": queue.SpeedLimit,
 				}
 				return app.Printer.Print(payload)
 			}
 
-			return app.Printer.Print(fmt.Sprintf("%s (%s) paused=%v speed=%sKB/s limit=%sKB/s", app.BaseURL, version.Version, status.Paused, status.Speed, status.SpeedLimit))
+			return app.Printer.Print(fmt.Sprintf("%s (%s) %s", app.BaseURL, queue.Version, queue.Summary()))
 		},
 	}
 

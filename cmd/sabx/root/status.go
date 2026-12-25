@@ -50,10 +50,6 @@ func statusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := app.Client.Status(ctx)
-			if err != nil {
-				return err
-			}
 
 			var fullStatus map[string]any
 			if full || performance {
@@ -79,7 +75,7 @@ func statusCmd() *cobra.Command {
 					"size_mb":      queue.SizeMB,
 					"mbleft":       queue.MBLeft,
 					"timeleft":     queue.TimeLeft,
-					"status":       status,
+					"status":       queue.StatusResponse,
 				}
 				if fullStatus != nil {
 					payload["full_status"] = fullStatus
@@ -106,8 +102,7 @@ func statusCmd() *cobra.Command {
 				return err
 			}
 
-			summary := fmt.Sprintf("Queue: %d items | Speed %s KB/s (limit %s) | Time left %s",
-				len(queue.Slots), queue.Speed, queue.SpeedLimit, queue.TimeLeft)
+			summary := fmt.Sprintf("Queue: %d items | %s | Time left %s", len(queue.Slots), queue.Summary(), queue.TimeLeft)
 			if err := app.Printer.Print(summary); err != nil {
 				return err
 			}

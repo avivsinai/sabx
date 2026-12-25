@@ -45,7 +45,6 @@ type model struct {
 	ctx          context.Context
 	client       *sabapi.Client
 	queue        *sabapi.QueueResponse
-	status       *sabapi.StatusResponse
 	history      []sabapi.HistorySlot
 	err          error
 	historyLimit int
@@ -53,7 +52,6 @@ type model struct {
 
 type dataMsg struct {
 	queue   *sabapi.QueueResponse
-	status  *sabapi.StatusResponse
 	history []sabapi.HistorySlot
 	err     error
 }
@@ -61,7 +59,7 @@ type dataMsg struct {
 type tickMsg struct{}
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(fetchCmd(m.ctx, m.client, m.historyLimit), tickCmd())
+	return fetchCmd(m.ctx, m.client, m.historyLimit)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -76,7 +74,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err
 		} else {
 			m.queue = msg.queue
-			m.status = msg.status
 			m.history = msg.history
 			m.err = nil
 		}
@@ -95,11 +92,8 @@ func (m model) View() string {
 		b.WriteString(fmt.Sprintf(" error: %v\n", m.err))
 	}
 
-	if m.status != nil {
-		b.WriteString(fmt.Sprintf(" status: paused=%v speed=%sKB/s limit=%sKB/s\n", m.status.Paused, valueOr(ms(m.status.Speed)), valueOr(ms(m.status.SpeedLimit))))
-	}
-
 	if m.queue != nil {
+		fmt.Fprintf(&b, " status: %s\n", m.queue.Summary())
 		b.WriteString(fmt.Sprintf(" queue: %d items, eta=%s, mbleft=%s\n", len(m.queue.Slots), m.queue.TimeLeft, m.queue.MBLeft))
 		b.WriteString(" -------------------------------------------------------------\n")
 		for _, slot := range m.queue.Slots {
@@ -132,15 +126,11 @@ func fetchCmd(parent context.Context, client *sabapi.Client, historyLimit int) t
 		if err != nil {
 			return dataMsg{err: err}
 		}
-		status, err := client.Status(ctx)
-		if err != nil {
-			return dataMsg{err: err}
-		}
 		history, err := client.History(ctx, false, historyLimit)
 		if err != nil {
-			return dataMsg{queue: queue, status: status, err: err}
+			return dataMsg{queue: queue, err: err}
 		}
-		return dataMsg{queue: queue, status: status, history: history.Slots}
+		return dataMsg{queue: queue, history: history.Slots}
 	}
 }
 
@@ -169,18 +159,4 @@ func priorityLabel(priority string) string {
 	default:
 		return priority
 	}
-}
-
-func valueOr(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "-"
-	}
-	return s
-}
-
-func ms(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "0"
-	}
-	return s
 }

@@ -29,15 +29,11 @@ func doctorCmd() *cobra.Command {
 				checks["version_error"] = err.Error()
 			}
 
-			if status, err := app.Client.Status(ctx); err == nil {
-				checks["status"] = fmt.Sprintf("paused=%v speed=%s", status.Paused, status.Speed)
-			} else {
-				checks["status_error"] = err.Error()
-			}
-
 			if queue, err := app.Client.Queue(ctx, 0, 1, ""); err == nil {
+				checks["status"] = queue.Summary()
 				checks["queue_accessible"] = fmt.Sprintf("slots=%d", len(queue.Slots))
 			} else {
+				checks["status_error"] = err.Error()
 				checks["queue_error"] = err.Error()
 			}
 

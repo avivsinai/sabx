@@ -130,9 +130,9 @@ Run `sabx <command> --help` for details. Key groups mirror the SABnzbd UI:
 | Queue & Adds | `queue`, `addurl`, `addfile`, `addlocalfile`, `switch`, `sort`, `change_cat`, `change_script` | `queue list`, `queue add url|file|local`, `queue item move`, `queue item set`, `queue sort` |
 | Queue File Ops | `get_files`, `move_nzf_bulk`, `delete_nzf` | `queue item files`, `queue item files move`, `queue item files delete` |
 | History & Retries | `history`, `retry`, `retry_all`, `history.mark_as_completed` | `history list`, `history retry`, `history mark-completed` |
-| Status & Diagnostics | `status`, `fullstatus`, `warnings`, `showlog`, `server_stats` | `status [--full]`, `warnings list|clear`, `logs list|tail`, `server stats` |
+| Status & Diagnostics | `queue`, `fullstatus`, `warnings`, `showlog`, `server_stats` | `status [--full]`, `warnings list|clear`, `logs list|tail`, `server stats` |
 | Post-Processing | `pause_pp`, `resume_pp`, `cancel_pp` | `postprocess pause|resume|cancel` |
-| Speed Control | `status`, `queue`, `speedlimit`, `set_pause` | `speed status`, `speed limit`, `config set-pause` |
+| Speed Control | `queue`, `speedlimit`, `set_pause` | `speed status`, `speed limit`, `config set-pause` |
 | Servers | `get_config(section=servers)`, `config`, `disconnect`, `status.unblock_server`, `restart_repair` | `server list|stats|test|disconnect|unblock|restart|repair` |
 | RSS | `rss_now`, `get_config`, `set_config`, `del_config` | `rss list|add|set|delete|run` |
 | Config & Keys | `config`, `get_config`, `set_config`, `del_config`, `set_apikey`, `set_nzbkey`, `regenerate_certs`, `create_backup`, `purge_log_files`, `set_config_default` | `config get|set|delete`, `config rotate-api-key|rotate-nzb-key|regenerate-certs|backup|purge-logs|reset-default` |
