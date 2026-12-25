@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `rss add` creates the feed enabled. The setting is `enable`, not `enabled`.
 - `categories add <name>` without options creates the category, and `--set key=` clears a value. Before, both printed success and changed nothing.
 - `config set --name`, `rss set`, `categories set` and the matching `delete` commands now fail for an unknown item or a section without named items, and `set` fails for an unknown key. Before, `set` created a new item and `delete` printed success. `categories delete` accepts any letter case.
+- `speed status`, `whoami`, `doctor` and `top` show the paused state, the speed and the limit of the server. Before, they showed `paused=false` and an empty or zero speed also for a paused or busy server. They and `status` now print one form: `paused=true speed=1234.00KB/s limit=5120.00KB/s`, with `limit=none` for no limit and `-` for a value that the server did not send.
+- `status --json` and `dump state` fill the `status` object, which was always empty, and add `speedlimit_abs` (bytes per second) to it. `limit_kbps` in `speed status --json` and `queue list --json` is the limit in KB/s, empty for no limit; in `queue list` it was the percentage. `speed_limit` and `queue_limit` stay the percentage.
+- `paused` and `kbpersec` are gone from the queue items in `--json` output. SABnzbd does not send them, so `paused` was `false` also for a paused item; read `status`.
+- `status`, `speed status` and `whoami` make one request, not two, and `top` makes about a third of the requests (22, not 63, in 21 s). The request that is gone could make SABnzbd look up its public IP address each time.
 
 ### Removed
 - `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.

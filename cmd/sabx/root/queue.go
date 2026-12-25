@@ -72,7 +72,7 @@ func queueListCmd() *cobra.Command {
 					"slots":      slots,
 					"paused":     queue.Paused,
 					"speed_kbps": queue.Speed,
-					"limit_kbps": queue.SpeedLimit,
+					"limit_kbps": queue.LimitKBps(),
 				}
 				return app.Printer.Print(payload)
 			}
@@ -92,7 +92,7 @@ func queueListCmd() *cobra.Command {
 			if err := app.Printer.Table(headers, rows); err != nil {
 				return err
 			}
-			summary := fmt.Sprintf("%d items | Speed %s KB/s (limit %s) | Paused=%v", len(slots), queue.Speed, queue.SpeedLimit, queue.Paused)
+			summary := fmt.Sprintf("%d items | %s", len(slots), queue.Summary())
 			return app.Printer.Print(summary)
 		},
 	}

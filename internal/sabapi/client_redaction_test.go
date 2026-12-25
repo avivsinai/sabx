@@ -18,7 +18,7 @@ func TestClientRedactsAPIKeyFromHTTPError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, err = client.Status(ctx)
+	_, err = client.Version(ctx)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}

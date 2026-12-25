@@ -46,9 +46,8 @@ All remaining endpoints have been implemented; sabx now offers full API parity.
 ### ✅ IMPLEMENTED
 
 #### Main API Operations
-- `queue` - Get queue listing
+- `queue` - Get queue listing, version, paused state, speed and limit
 - `history` - Get history listing
-- `status` - Get basic status
 - `version` - Get SABnzbd version
 - `addurl` - Add NZB by URL
 - `addfile` - Add NZB file upload

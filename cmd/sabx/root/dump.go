@@ -82,10 +82,6 @@ func dumpStateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := app.Client.Status(ctx)
-			if err != nil {
-				return err
-			}
 			history, err := app.Client.History(ctx, false, historyLimit)
 			if err != nil {
 				return err
@@ -93,7 +89,7 @@ func dumpStateCmd() *cobra.Command {
 
 			payload := map[string]any{
 				"timestamp": time.Now().UTC().Format(time.RFC3339),
-				"status":    status,
+				"status":    queue.StatusResponse,
 				"queue":     queue,
 				"history":   history.Slots,
 			}

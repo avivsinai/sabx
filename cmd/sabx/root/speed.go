@@ -35,27 +35,22 @@ func speedStatusCmd() *cobra.Command {
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
 
-			status, err := app.Client.Status(ctx)
-			if err != nil {
-				return err
-			}
-			queue, err := app.Client.Queue(ctx, 0, 0, "")
+			queue, err := app.Client.Queue(ctx, 0, 1, "")
 			if err != nil {
 				return err
 			}
 			if app.Printer.JSON {
 				payload := map[string]any{
-					"speed_kbps":   status.Speed,
-					"limit_kbps":   status.SpeedLimit,
-					"paused":       status.Paused,
+					"speed_kbps":   queue.Speed,
+					"limit_kbps":   queue.LimitKBps(),
+					"paused":       queue.Paused,
 					"queue_speed":  queue.Speed,
 					"queue_limit":  queue.SpeedLimit,
 					"queue_paused": queue.Paused,
 				}
 				return app.Printer.Print(payload)
 			}
-			summary := fmt.Sprintf("Speed: %s KB/s (limit %s) paused=%v", status.Speed, status.SpeedLimit, status.Paused)
-			return app.Printer.Print(summary)
+			return app.Printer.Print(queue.Summary())
 		},
 	}
 	return cmd

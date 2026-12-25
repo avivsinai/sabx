@@ -197,14 +197,48 @@ func (c *Client) Queue(ctx context.Context, start, limit int, search string) (*Q
 
 // QueueResponse models the queue API payload.
 type QueueResponse struct {
-	Slots      []QueueSlot `json:"slots"`
-	Status     string      `json:"status"`
-	Paused     bool        `json:"paused"`
-	Speed      string      `json:"kbpersec"`
-	SpeedLimit string      `json:"speedlimit"`
-	SizeMB     string      `json:"mb"`
-	MBLeft     string      `json:"mbleft"`
-	TimeLeft   string      `json:"timeleft"`
+	StatusResponse
+	Slots    []QueueSlot `json:"slots"`
+	Status   string      `json:"status"`
+	SizeMB   string      `json:"mb"`
+	MBLeft   string      `json:"mbleft"`
+	TimeLeft string      `json:"timeleft"`
+}
+
+// StatusResponse is the server state in a queue reply. mode=status has no
+// speed and can make SABnzbd look up its public address.
+type StatusResponse struct {
+	Version       string `json:"version"`
+	Paused        *bool  `json:"paused"`         // nil if the reply has no such field
+	Speed         string `json:"kbpersec"`       // KB/s
+	SpeedLimit    string `json:"speedlimit"`     // percentage of the maximum bandwidth
+	SpeedLimitAbs string `json:"speedlimit_abs"` // bytes per second, 0 for no limit
+}
+
+// LimitKBps returns the speed limit in the unit of Speed, or "" for no limit.
+func (s StatusResponse) LimitKBps() string {
+	limit, err := strconv.ParseFloat(s.SpeedLimitAbs, 64)
+	if err != nil || limit <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.2f", limit/1024)
+}
+
+// Summary renders the state on one line, with "-" for what the reply left out.
+func (s StatusResponse) Summary() string {
+	paused, speed, limit := "-", "-", "-"
+	if s.Paused != nil {
+		paused = strconv.FormatBool(*s.Paused)
+	}
+	if s.Speed != "" {
+		speed = s.Speed + "KB/s"
+	}
+	if kbps := s.LimitKBps(); kbps != "" {
+		limit = kbps + "KB/s"
+	} else if s.SpeedLimitAbs != "" {
+		limit = "none"
+	}
+	return fmt.Sprintf("paused=%s speed=%s limit=%s", paused, speed, limit)
 }
 
 // QueueEnvelope is used for decoding the JSON container.
@@ -217,8 +251,6 @@ type QueueSlot struct {
 	NZOID      string `json:"nzo_id"`
 	Filename   string `json:"filename"`
 	Status     string `json:"status"`
-	Paused     bool   `json:"paused"`
-	Speed      string `json:"kbpersec"`
 	MB         string `json:"mb"`
 	MBLeft     string `json:"mbleft"`
 	Percentage string `json:"percentage"`
@@ -849,15 +881,6 @@ func (c *Client) SpeedLimit(ctx context.Context, normalizedValue *string) error 
 	return c.call(ctx, "config", params, nil)
 }
 
-// Status returns server status metadata.
-func (c *Client) Status(ctx context.Context) (*StatusResponse, error) {
-	var resp StatusResponse
-	if err := c.call(ctx, "status", nil, &resp); err != nil {
-		return nil, err
-	}
-	return &resp, nil
-}
-
 // Version returns SABnzbd version info.
 func (c *Client) Version(ctx context.Context) (*VersionResponse, error) {
 	var resp VersionResponse
@@ -865,14 +888,6 @@ func (c *Client) Version(ctx context.Context) (*VersionResponse, error) {
 		return nil, err
 	}
 	return &resp, nil
-}
-
-// StatusResponse provides server state.
-type StatusResponse struct {
-	Version    string `json:"version"`
-	Paused     bool   `json:"paused"`
-	Speed      string `json:"kbpersec"`
-	SpeedLimit string `json:"speedlimit"`
 }
 
 // VersionResponse wraps version details.
