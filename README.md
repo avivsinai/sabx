@@ -98,6 +98,7 @@ sabx top
 ## Configuration & Profiles
 - Config file: `config.yml` under `$SABX_CONFIG_DIR` (defaults to `~/Library/Application Support/sabx/` on macOS, `%APPDATA%\sabx\` on Windows, `~/.config/sabx/` on Linux). Writes use atomic swaps with `0o700` directory perms.
 - Credentials stored in macOS Keychain / Windows Credential Manager / GNOME Keyring via [`github.com/99designs/keyring`](https://github.com/99designs/keyring). Opt into encrypted file fallback with `--allow-insecure-store` (or `SABX_ALLOW_INSECURE_STORE=1`) and plaintext config storage with `--store-in-config`.
+- `sabx` waits up to 60 seconds for the keyring to open or answer, for example while an unlock prompt is open or another `sabx` process is using the macOS Keychain. The limit is 3 seconds when nobody can answer a prompt: no terminal, and a CI, SSH or display-less session. `SABX_API_KEY` or `--api-key` bypasses the keyring.
 - Override per invocation with `--profile`, `--base-url`, `--api-key`, or env vars `SABX_BASE_URL`, `SABX_API_KEY`.
 
 ## Command Reference

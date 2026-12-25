@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `paused` and `kbpersec` are gone from the queue items in `--json` output. SABnzbd does not send them, so `paused` was `false` also for a paused item; read `status`.
 - `status`, `speed status` and `whoami` make one request, not two, and `top` makes about a third of the requests (22, not 63, in 21 s). The request that is gone could make SABnzbd look up its public IP address each time.
 - A failed `extension install` leaves no folder behind, so you can try again without `--force`. `--force` replaces the installed extension only after the new one is ready. If an earlier version left a folder behind, use `--force` once.
+- A keyring that does not answer no longer holds `sabx` for 60 seconds when nobody can answer a prompt (no terminal, and a CI, SSH or display-less session): the limit is now 3 seconds. It also covers opening the keyring, which had no limit. The error names the likely causes and `SABX_API_KEY`, which bypasses the keyring; before, it said that the API key was not found.
+- With `SABX_KEYRING_BACKEND=file`, the encrypted file store no longer waits for another `sabx` process that is using the macOS Keychain.
+- On macOS, `login` makes `sabx` a trusted application of the new Keychain item. Before, the item trusted no application. An existing item does not change; run `sabx logout` and then `sabx login` to replace it.
 
 ### Removed
 - `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.
