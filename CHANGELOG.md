@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-26
 ### Fixed
 - Scoop releases publish to `bucket/sabx.json`, where Scoop reads the manifest, instead of the scoop-bucket root.
 - A call that SABnzbd refuses now exits 1 with the SABnzbd message. Before, most changes exited 0 and some printed success: deleting or retrying an unknown item, a config change while the configuration is locked. Scripts that relied on exit 0 for an unknown item now fail. `queue purge` with no match still exits 0.
@@ -42,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Removed
 - `schedule list|add|set|delete`. SABnzbd has no such config section, so these commands never worked; `schedule` now exits 1 and says so. Use the SABnzbd web UI, or read the schedules with `config get misc --key schedlines`. `dump config` no longer has the empty `scheduler` section.
 - `config delete --key`. SABnzbd can only delete named items; use `--name`.
+
 
 ## [0.1.17] - 2026-12-06
 ### Added
