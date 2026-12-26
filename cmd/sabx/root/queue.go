@@ -329,6 +329,7 @@ func queuePurgeCmd() *cobra.Command {
 			// SABnzbd's own purge action always deletes the data. The ids travel
 			// in the URL, so a long queue needs more than one request.
 			deleted := []string{}
+			var purgeErr error
 			for chunk := range slices.Chunk(ids, 100) {
 				removed, err := app.Client.QueueDelete(ctx, chunk, deleteData)
 				var refused *sabapi.RefusedError
@@ -336,14 +337,35 @@ func queuePurgeCmd() *cobra.Command {
 					continue // these jobs left the queue after the read
 				}
 				if err != nil {
-					return err
+					// The result of this request is unknown, so its items are
+					// neither deleted nor kept; the receipt lists only confirmed ids.
+					purgeErr = err
+					break
 				}
 				deleted = append(deleted, removed...)
 			}
-			if app.Printer.JSON {
-				return app.Printer.Print(map[string]any{"deleted": deleted})
+			if purgeErr != nil && len(deleted) == 0 {
+				return purgeErr
 			}
-			return app.Printer.Print(fmt.Sprintf("Deleted %d items", len(deleted)))
+			var printErr error
+			if app.Printer.JSON {
+				receipt := map[string]any{"deleted": deleted}
+				if purgeErr != nil {
+					receipt["error"] = purgeErr.Error()
+				}
+				printErr = app.Printer.Print(receipt)
+			} else if purgeErr != nil {
+				printErr = app.Printer.Print(fmt.Sprintf("Deleted %d items, then stopped", len(deleted)))
+			} else if len(deleted) == 1 {
+				printErr = app.Printer.Print("Deleted 1 item")
+			} else {
+				printErr = app.Printer.Print(fmt.Sprintf("Deleted %d items", len(deleted)))
+			}
+			if purgeErr != nil {
+				// The receipt names what was deleted; the error keeps exit 1.
+				return errors.Join(printErr, purgeErr)
+			}
+			return printErr
 		},
 	}
 	cmd.Flags().BoolVar(&purgeAll, "all", false, "Purge every queue entry")

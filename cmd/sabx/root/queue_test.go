@@ -229,3 +229,69 @@ func TestQueuePurgeAndSortPrintAReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuePurgePrintsAReceiptThenStops(t *testing.T) {
+	// 150 ids make two delete requests; the second one refuses with a reason.
+	calls := 0
+	sab := func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("name") {
+		case "delete":
+			calls++
+			if calls == 2 {
+				_, _ = w.Write([]byte(`{"status":false,"error":"cannot delete now"}`))
+				return
+			}
+			deleted := make([]string, 100)
+			for i := range 100 {
+				deleted[i] = fmt.Sprintf("job-%d", i)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": true, "nzo_ids": deleted})
+		default:
+			slots := make([]map[string]string, 150)
+			for i := range 150 {
+				slots[i] = map[string]string{"nzo_id": fmt.Sprintf("job-%d", i), "filename": fmt.Sprintf("job-%d", i)}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"queue": map[string]any{"slots": slots}})
+		}
+	}
+
+	var out bytes.Buffer
+	server := httptest.NewServer(http.HandlerFunc(sab))
+	defer server.Close()
+	client, err := sabapi.NewClient(server.URL, "apikey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := queuePurgeCmd()
+	cmd.SetArgs([]string{"--all"})
+	app := &cobraext.App{Client: client, Printer: &output.Printer{JSON: true, Out: &out, Err: io.Discard}}
+	if err := cmd.ExecuteContext(cobraext.WithApp(context.Background(), app)); err == nil {
+		t.Fatal("purge that stopped midway must exit non-zero")
+	}
+	var receipt struct {
+		Deleted []string `json:"deleted"`
+		Error   string   `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+		t.Fatalf("purge receipt is not valid JSON: %v\n%s", err, out.String())
+	}
+	if len(receipt.Deleted) != 100 || receipt.Deleted[0] != "job-0" || receipt.Deleted[99] != "job-99" {
+		t.Errorf("receipt deleted = %d ids, want the first 100", len(receipt.Deleted))
+	}
+	if receipt.Error == "" {
+		t.Error("receipt does not name the error")
+	}
+}
+
+func TestQueuePurgeSaysItemOnce(t *testing.T) {
+	sab := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("name") == "delete" {
+			_, _ = w.Write([]byte(`{"status":true,"nzo_ids":["A"]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"queue":{"slots":[{"nzo_id":"A","filename":"job"}]}}`))
+	}
+	if out := runQueueCmd(t, sab, queuePurgeCmd(), "--all"); out != "Deleted 1 item\n" {
+		t.Errorf("single-item purge printed %q, want \"Deleted 1 item\"", out)
+	}
+}
