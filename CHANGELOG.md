@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
-- `queue purge` prints what it deleted before an error stopped it (JSON `deleted` + `error`, or "Deleted N items, then stopped") and still exits 1; the receipt for one item now reads "Deleted 1 item".
+- When `queue purge` stops on an error, it now shows what it already deleted. The exit code is still 1.
+- `queue purge` says "Deleted 1 item", not "Deleted 1 items".
 
 ## [0.2.0] - 2026-12-26
 ### Fixed

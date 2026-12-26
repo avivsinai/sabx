@@ -337,8 +337,8 @@ func queuePurgeCmd() *cobra.Command {
 					continue // these jobs left the queue after the read
 				}
 				if err != nil {
-					// The result of this request is unknown, so its items are
-					// neither deleted nor kept; the receipt lists only confirmed ids.
+					// The result of this request can be unknown (a timeout), so the
+					// receipt lists only the confirmed ids.
 					purgeErr = err
 					break
 				}
@@ -347,25 +347,24 @@ func queuePurgeCmd() *cobra.Command {
 			if purgeErr != nil && len(deleted) == 0 {
 				return purgeErr
 			}
-			var printErr error
+			var receipt any
 			if app.Printer.JSON {
-				receipt := map[string]any{"deleted": deleted}
+				fields := map[string]any{"deleted": deleted}
 				if purgeErr != nil {
-					receipt["error"] = purgeErr.Error()
+					fields["error"] = purgeErr.Error()
 				}
-				printErr = app.Printer.Print(receipt)
-			} else if purgeErr != nil {
-				printErr = app.Printer.Print(fmt.Sprintf("Deleted %d items, then stopped", len(deleted)))
-			} else if len(deleted) == 1 {
-				printErr = app.Printer.Print("Deleted 1 item")
+				receipt = fields
 			} else {
-				printErr = app.Printer.Print(fmt.Sprintf("Deleted %d items", len(deleted)))
+				text := fmt.Sprintf("Deleted %d items", len(deleted))
+				if len(deleted) == 1 {
+					text = "Deleted 1 item"
+				}
+				if purgeErr != nil {
+					text += ", then stopped"
+				}
+				receipt = text
 			}
-			if purgeErr != nil {
-				// The receipt names what was deleted; the error keeps exit 1.
-				return errors.Join(printErr, purgeErr)
-			}
-			return printErr
+			return errors.Join(app.Printer.Print(receipt), purgeErr)
 		},
 	}
 	cmd.Flags().BoolVar(&purgeAll, "all", false, "Purge every queue entry")
