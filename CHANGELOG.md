@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- When `queue purge` stops on an error, it now shows what it already deleted. The exit code is still 1.
+- `queue purge` says "Deleted 1 item", not "Deleted 1 items".
+
 ## [0.2.0] - 2026-12-26
 ### Fixed
 - Scoop releases publish to `bucket/sabx.json`, where Scoop reads the manifest, instead of the scoop-bucket root.
