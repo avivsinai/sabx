@@ -1,6 +1,6 @@
 ---
 name: sabx
-version: 0.2.0
+version: 0.2.1
 description: Manage SABnzbd queues, history, NZBs, priorities, limits, RSS feeds, and server state through sabx.
 metadata:
   short-description: SABnzbd CLI for download automation
