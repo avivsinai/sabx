@@ -81,10 +81,11 @@ func categoriesAddCmd() *cobra.Command {
 			if priority != "" {
 				values.Set("priority", priority)
 			}
-			if err := app.Client.ConfigSet(ctx, "categories", name, values); err != nil {
+			mismatches, err := app.Client.ConfigSet(ctx, "categories", name, values)
+			if err != nil {
 				return err
 			}
-			return app.Printer.Print("Category added")
+			return app.Printer.Print(configReceipt("Category added", mismatches))
 		},
 	}
 
@@ -119,13 +120,14 @@ func categoriesSetCmd() *cobra.Command {
 			}
 			ctx, cancel := timeoutContext(cmd.Context())
 			defer cancel()
-			if err := app.Client.ConfigUpdate(ctx, "categories", name, props); err != nil {
+			mismatches, err := app.Client.ConfigUpdate(ctx, "categories", name, props)
+			if err != nil {
 				return err
 			}
 			if app.Printer.JSON {
-				return app.Printer.Print(map[string]any{"category": name, "updated": props})
+				return app.Printer.Print(withMismatches(map[string]any{"category": name, "updated": props}, mismatches))
 			}
-			return app.Printer.Print("Category updated")
+			return app.Printer.Print(configReceipt("Category updated", mismatches))
 		},
 	}
 	cmd.Flags().StringArrayVar(&entries, "set", nil, "Key=value pairs to update")

@@ -982,7 +982,7 @@ func TestConfigSetNamedSection(t *testing.T) {
 	values.Set("enable", "1")
 	values.Set("cat", "tv")
 
-	if err := client.ConfigSet(ctx, "rss", "FeedOne", values); err != nil {
+	if _, err := client.ConfigSet(ctx, "rss", "FeedOne", values); err != nil {
 		t.Fatalf("ConfigSet returned error: %v", err)
 	}
 	q := requireQuery(t, queries)

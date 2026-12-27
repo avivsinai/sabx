@@ -66,6 +66,7 @@ func configSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <section>",
 		Short: jsonShort("Set configuration values"),
+		Long:  appendJSONLong("Sets configuration values. SABnzbd replaces a value that it does not accept, for example with the default, and reports success. The output then names the key, and with --json it is in not_stored_as_sent. On/off settings accept only 1 and 0."),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(entries) == 0 {
@@ -83,6 +84,7 @@ func configSetCmd() *cobra.Command {
 			defer cancel()
 
 			props := map[string]string{}
+			var mismatches []sabapi.ConfigMismatch
 			for _, entry := range entries {
 				parts := strings.SplitN(entry, "=", 2)
 				if len(parts) != 2 {
@@ -100,27 +102,49 @@ func configSetCmd() *cobra.Command {
 				values := url.Values{}
 				values.Set("keyword", key)
 				values.Add("value", val)
-				if err := app.Client.ConfigSet(ctx, section, "", values); err != nil {
+				found, err := app.Client.ConfigSet(ctx, section, "", values)
+				if err != nil {
 					return err
 				}
+				mismatches = append(mismatches, found...)
 			}
 			if name != "" {
-				if err := app.Client.ConfigUpdate(ctx, section, name, props); err != nil {
+				if mismatches, err = app.Client.ConfigUpdate(ctx, section, name, props); err != nil {
 					return err
 				}
 			}
 
 			if app.Printer.JSON {
 				payload := map[string]any{"section": section, "name": name, "applied": entries}
-				return app.Printer.Print(payload)
+				return app.Printer.Print(withMismatches(payload, mismatches))
 			}
-			return app.Printer.Print("Config updated")
+			return app.Printer.Print(configReceipt("Config updated", mismatches))
 		},
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Existing item to change (required for servers, rss, categories, sorters)")
 	cmd.Flags().StringArrayVar(&entries, "set", nil, "Key=value pairs (repeat for multiple keys)")
 	return cmd
+}
+
+// configReceipt adds to text what SABnzbd did not store as sent.
+func configReceipt(text string, mismatches []sabapi.ConfigMismatch) string {
+	for i, mismatch := range mismatches {
+		separator := "; "
+		if i == 0 {
+			separator = ", but "
+		}
+		text += separator + mismatch.String()
+	}
+	return text
+}
+
+// withMismatches adds the same to a --json payload.
+func withMismatches(payload map[string]any, mismatches []sabapi.ConfigMismatch) map[string]any {
+	if len(mismatches) > 0 {
+		payload["not_stored_as_sent"] = mismatches
+	}
+	return payload
 }
 
 func configDeleteCmd() *cobra.Command {

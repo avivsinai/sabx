@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -753,9 +755,60 @@ func (c *Client) ConfigGet(ctx context.Context, section, key string) (map[string
 	return resp, nil
 }
 
-// ConfigSet sets configuration values. In a named section SABnzbd creates the
-// item if the name is unknown; use ConfigUpdate to change an existing item.
-func (c *Client) ConfigSet(ctx context.Context, section, name string, values url.Values) error {
+// ConfigMismatch names a key for which SABnzbd stored another value than sabx
+// sent. Stored is set only for a number or a boolean: a string can be a secret.
+type ConfigMismatch struct {
+	Key    string `json:"key"`
+	Stored any    `json:"stored,omitempty"`
+}
+
+func (m ConfigMismatch) String() string {
+	switch stored := m.Stored.(type) {
+	case float64:
+		return fmt.Sprintf("SABnzbd stored %s for %s", strconv.FormatFloat(stored, 'f', -1, 64), m.Key)
+	case bool:
+		return fmt.Sprintf("SABnzbd stored %t for %s", stored, m.Key)
+	default:
+		return "SABnzbd stored another value for " + m.Key
+	}
+}
+
+// storedAsSent reports whether SABnzbd accepted the sent value. SABnzbd changes
+// the form of a string or a list (letter case, separators, slashes), so only
+// letters and digits count there. A password comes back as asterisks.
+func storedAsSent(sent string, stored any) bool {
+	sent = strings.ToLower(strings.TrimSpace(sent))
+	off := slices.Contains([]string{"", "0", "no", "off", "false"}, sent)
+	switch stored := stored.(type) {
+	case bool:
+		return stored != off
+	case float64:
+		number, err := strconv.ParseFloat(sent, 64)
+		return sent == "" || (err == nil && number == stored) || (off && stored == 0)
+	default:
+		text := ""
+		if stored != nil {
+			text = fmt.Sprint(stored)
+		}
+		if text != "" && strings.Trim(text, "*") == "" {
+			return true
+		}
+		plain := func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsLetter(r) || unicode.IsDigit(r) {
+					return unicode.ToLower(r)
+				}
+				return -1
+			}, s)
+		}
+		return plain(sent) == plain(text)
+	}
+}
+
+// ConfigSet sets configuration values and returns the keys for which SABnzbd
+// stored another value. In a named section SABnzbd creates the item if the name
+// is unknown; use ConfigUpdate to change an existing item.
+func (c *Client) ConfigSet(ctx context.Context, section, name string, values url.Values) ([]ConfigMismatch, error) {
 	params := url.Values{}
 	params.Set("section", section)
 	if name != "" {
@@ -766,7 +819,39 @@ func (c *Client) ConfigSet(ctx context.Context, section, name string, values url
 			params.Add(key, v)
 		}
 	}
-	return c.call(ctx, "set_config", params, nil)
+	var resp struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if err := c.call(ctx, "set_config", params, &resp); err != nil {
+		return nil, err
+	}
+
+	// The reply has the stored item: an object, or a list of one in a named section.
+	var stored map[string]any
+	var items []map[string]any
+	if json.Unmarshal(resp.Config[section], &items) == nil && len(items) == 1 {
+		stored = items[0]
+	} else {
+		_ = json.Unmarshal(resp.Config[section], &stored) // without it nothing is compared
+	}
+	sent := values
+	if name == "" {
+		sent = url.Values{values.Get("keyword"): {values.Get("value")}}
+	}
+	var mismatches []ConfigMismatch
+	for _, key := range slices.Sorted(maps.Keys(sent)) {
+		value, ok := stored[key]
+		if !ok || storedAsSent(sent.Get(key), value) {
+			continue
+		}
+		mismatch := ConfigMismatch{Key: key}
+		switch value.(type) {
+		case bool, float64:
+			mismatch.Stored = value
+		}
+		mismatches = append(mismatches, mismatch)
+	}
+	return mismatches, nil
 }
 
 // ConfigDelete removes config entries by keyword (supports named sections).
@@ -829,16 +914,16 @@ func (c *Client) configItem(ctx context.Context, section, name string) (map[stri
 
 // ConfigUpdate changes keys of an existing item in a named section. SABnzbd
 // itself creates an item for an unknown name and ignores an unknown key.
-func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props map[string]string) error {
+func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props map[string]string) ([]ConfigMismatch, error) {
 	item, err := c.configItem(ctx, section, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	itemName := fmt.Sprint(item["name"])
 	// SABnzbd keeps the case of a category in a hand-edited sabnzbd.ini, but an
 	// update looks for the name in lower case and creates it if it is unknown.
 	if section == "categories" && itemName != strings.ToLower(itemName) {
-		return fmt.Errorf("SABnzbd cannot update category %q, because its name is not in lower case; delete it and add it again", itemName)
+		return nil, fmt.Errorf("SABnzbd cannot update category %q, because its name is not in lower case; delete it and add it again", itemName)
 	}
 	// An RSS filter action has parameters that are not feed keys.
 	filterAction := section == "rss" && props["filter_action"] != ""
@@ -847,7 +932,7 @@ func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props m
 	values := url.Values{}
 	for key, val := range props {
 		if _, ok := item[key]; slices.Contains(reserved, key) || (!ok && !filterAction) {
-			return fmt.Errorf("cannot set %q on %s item %q", key, section, name)
+			return nil, fmt.Errorf("cannot set %q on %s item %q", key, section, name)
 		}
 		values.Set(key, val)
 	}

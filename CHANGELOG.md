@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `history list` tells you when SABnzbd has more entries, for example "10 of 23 history entries". With `--json`, this note goes to stderr. Before, the list stopped at 10 entries without a note.
 - `history delete` and `history mark-completed` exit 1 for an unknown ID and name it. The known IDs are still changed, and the output lists only those. Before, both printed success for any ID.
 - `history delete` says that SABnzbd can keep a deleted entry, with its full URL, in its archive. The new flag `--permanent` deletes it there too. Before, the help said "Delete entire history", and sabx had no way to empty the archive.
+- `config set`, `categories add|set` and `rss add|set` tell you when SABnzbd stored another value than the one you sent, for example "Config updated, but SABnzbd stored 20 for queue_limit" after `queue_limit=abc`. Before, they printed only success. The exit code stays 0. In `--json`, the new field `not_stored_as_sent` lists these keys. A text value is never shown, because it can be a secret. SABnzbd reads `yes` as off; use 1 and 0.
 
 ## [0.2.1] - 2026-12-26
 ### Fixed

@@ -191,7 +191,7 @@ sabx config get <section>         # Get config section
 sabx config get misc              # General settings
 sabx config get servers           # Server configs
 sabx config get <section> --key <keyword>  # Get specific key
-sabx config set <section> --set key=value
+sabx config set <section> --set key=value   # On/off settings: use 1 or 0
 
 # servers, rss, categories and sorters hold named items: --name is required and
 # must be an existing item. sabx cannot add a server.
@@ -210,6 +210,10 @@ sabx config purge-logs            # Purge log files
 sabx config reset-default <key>   # Reset to default
 sabx config set-pause <minutes>   # Set auto-resume timer
 ```
+
+SABnzbd can store another value than the one you set, for example the default for
+an invalid number. `config set`, `categories` and `rss` then exit 0 but name the
+key in the output (`not_stored_as_sent` with `--json`).
 
 ## Filesystem & Watched Folders
 
