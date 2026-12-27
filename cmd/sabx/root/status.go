@@ -92,7 +92,7 @@ func statusCmd() *cobra.Command {
 					slot.NZOID,
 					slot.Filename,
 					slot.Status,
-					fmt.Sprintf("%s/%s", slot.MB, slot.MBLeft),
+					slot.DoneAndLeft(),
 					priorityLabel(slot.Priority),
 				})
 			}

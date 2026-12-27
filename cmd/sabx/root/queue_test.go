@@ -81,6 +81,16 @@ func TestQueueItemMove(t *testing.T) {
 // runQueueCmd runs cmd against a SABnzbd stand-in and returns the text output.
 func runQueueCmd(t *testing.T, sab http.HandlerFunc, cmd *cobra.Command, args ...string) string {
 	t.Helper()
+	out, err := runCmd(t, sab, cmd, args...)
+	if err != nil {
+		t.Fatalf("%s %v: %v", cmd.Name(), args, err)
+	}
+	return out
+}
+
+// runCmd is runQueueCmd for a command that can fail.
+func runCmd(t *testing.T, sab http.HandlerFunc, cmd *cobra.Command, args ...string) (string, error) {
+	t.Helper()
 	server := httptest.NewServer(sab)
 	defer server.Close()
 	client, err := sabapi.NewClient(server.URL, "apikey")
@@ -89,11 +99,38 @@ func runQueueCmd(t *testing.T, sab http.HandlerFunc, cmd *cobra.Command, args ..
 	}
 	var out strings.Builder
 	cmd.SetArgs(args)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	app := &cobraext.App{Client: client, Printer: &output.Printer{Out: &out, Err: io.Discard}}
-	if err := cmd.ExecuteContext(cobraext.WithApp(context.Background(), app)); err != nil {
-		t.Fatalf("%s %v: %v", cmd.Name(), args, err)
+	err = cmd.ExecuteContext(cobraext.WithApp(context.Background(), app))
+	return out.String(), err
+}
+
+func TestDoneLeftColumnShowsTheDownloadedPart(t *testing.T) {
+	// mb is the total size.
+	sab := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"queue":{"slots":[{"nzo_id":"A","filename":"job","mb":"10.00","mbleft":"4.00"}]}}`)
 	}
-	return out.String()
+	for _, cmd := range []*cobra.Command{queueListCmd(), statusCmd()} {
+		if out := runQueueCmd(t, sab, cmd); !strings.Contains(out, " 6.00/4.00 ") {
+			t.Errorf("%s: want 6.00/4.00 for a job of 10 MB with 4 MB left:\n%s", cmd.Name(), out)
+		}
+	}
+}
+
+func TestQueueItemPriorityAcceptsMinusOne(t *testing.T) {
+	for args, want := range map[string]string{"queue item priority A -1": "-1", "queue item priority A -1 --json": "-1", "queue item priority A high": "1"} {
+		var got string
+		sab := func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Query().Get("value2")
+			_, _ = io.WriteString(w, `{"position":0}`)
+		}
+		root := &cobra.Command{Use: "sabx"}
+		root.PersistentFlags().Bool("json", false, "")
+		root.AddCommand(queueCmd())
+		if _, err := runCmd(t, sab, root, strings.Fields(args)...); err != nil || got != want {
+			t.Errorf("%s: sent priority %q, error = %v; want %q", args, got, err, want)
+		}
+	}
 }
 
 func TestQueuePurgeDeletesDataOnlyWithFlag(t *testing.T) {

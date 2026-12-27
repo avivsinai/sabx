@@ -84,7 +84,7 @@ func queueListCmd() *cobra.Command {
 					slot.NZOID,
 					slot.Filename,
 					slot.Status,
-					fmt.Sprintf("%s/%s", slot.MB, slot.MBLeft),
+					slot.DoneAndLeft(),
 					slot.TimeLeft,
 					priorityLabel(slot.Priority),
 				})
@@ -534,19 +534,31 @@ func queueItemDeleteCmd() *cobra.Command {
 }
 
 func queueItemPriorityCmd() *cobra.Command {
+	// pflag reads the value -1 as a shorthand flag with the name 1.
+	var minusOne bool
 	cmd := &cobra.Command{
 		Use:   "priority <nzo-id> <value>",
 		Short: jsonShort("Change item priority"),
-		Long:  appendJSONLong("Sets the SABnzbd priority for an item (-1..2)."),
-		Args:  cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			id := args[0]
-			priority, err := strconv.Atoi(args[1])
-			if err != nil {
-				return err
+		Long:  appendJSONLong("Sets the SABnzbd priority for an item: -1 or low, 0 or normal, 1 or high, 2 or force."),
+		Args: func(cmd *cobra.Command, args []string) error {
+			if minusOne {
+				return cobra.ExactArgs(1)(cmd, args)
 			}
-			if priority < -1 || priority > 2 {
-				return errors.New("priority must be -1,0,1,2")
+			return cobra.ExactArgs(2)(cmd, args)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, value := args[0], "-1"
+			if !minusOne {
+				value = args[1]
+			}
+			priority, ok := map[string]int{
+				"-1": -1, "low": -1,
+				"0": 0, "normal": 0,
+				"1": 1, "high": 1,
+				"2": 2, "force": 2,
+			}[strings.ToLower(value)]
+			if !ok {
+				return errors.New("priority must be -1, 0, 1, 2, low, normal, high or force")
 			}
 			app, err := getApp(cmd)
 			if err != nil {
@@ -557,6 +569,8 @@ func queueItemPriorityCmd() *cobra.Command {
 			return app.Client.QueueSetPriority(ctx, id, priority)
 		},
 	}
+	cmd.Flags().BoolVarP(&minusOne, "minus-one", "1", false, "")
+	_ = cmd.Flags().MarkHidden("minus-one") // fails only for an unknown flag
 	return cmd
 }
 

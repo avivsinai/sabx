@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -290,6 +292,16 @@ type QueueSlot struct {
 	TimeLeft   string `json:"timeleft"`
 }
 
+// DoneAndLeft renders the downloaded and the remaining MB. MB is the total.
+func (s QueueSlot) DoneAndLeft() string {
+	total, err := strconv.ParseFloat(s.MB, 64)
+	left, leftErr := strconv.ParseFloat(s.MBLeft, 64)
+	if err != nil || leftErr != nil {
+		return "-/" + s.MBLeft
+	}
+	return fmt.Sprintf("%.2f/%s", total-left, s.MBLeft)
+}
+
 // QueueAction executes queue-affecting commands.
 func (c *Client) QueueAction(ctx context.Context, name string, extra url.Values) error {
 	params := url.Values{}
@@ -545,14 +557,36 @@ func (c *Client) QueueSort(ctx context.Context, sortCrit, direction string) erro
 	return c.QueueAction(ctx, "sort", params)
 }
 
-// History fetches SAB history. It drops the "Source" stage: for a job added by
+// HistoryFilter selects history entries. SABnzbd applies it before the limit.
+type HistoryFilter struct {
+	Failed    bool
+	Completed bool // SABnzbd before 4.2 ignores this
+	Archived  bool // the archive instead of the visible history
+	IDs       []string
+}
+
+// History fetches SAB history, see HistoryFiltered.
+func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
+	return c.HistoryFiltered(ctx, HistoryFilter{Failed: failed}, limit)
+}
+
+// HistoryFiltered fetches the history entries that match filter. It drops the "Source" stage: for a job added by
 // URL that stage is the full URL, which usually holds the indexer's API key.
 // The names get redactJobURL and the failure messages redactMessageURLs for the
 // same reason.
-func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
+func (c *Client) HistoryFiltered(ctx context.Context, filter HistoryFilter, limit int) (*HistoryResponse, error) {
 	params := url.Values{}
-	if failed {
+	if filter.Failed {
 		params.Set("failed_only", "1")
+	}
+	if filter.Completed {
+		params.Set("status", "Completed")
+	}
+	if filter.Archived {
+		params.Set("archive", "1")
+	}
+	if len(filter.IDs) > 0 {
+		params.Set("nzo_ids", strings.Join(filter.IDs, ","))
 	}
 	if limit > 0 {
 		params.Set("limit", fmt.Sprintf("%d", limit))
@@ -574,6 +608,9 @@ func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryR
 // HistoryResponse wraps history items.
 type HistoryResponse struct {
 	Slots []HistorySlot `json:"slots"`
+	// Total counts all matching entries. Without a limit SABnzbd sends only
+	// history_limit of them, 10 by default.
+	Total int `json:"noofslots"`
 }
 
 // HistoryEnvelope decodes the outer container.
@@ -600,10 +637,36 @@ type HistorySlot struct {
 	Storage     string         `json:"storage"`
 }
 
-// DeleteHistory removes items from history.
-func (c *Client) DeleteHistory(ctx context.Context, ids []string, failed, all bool) error {
+// HistoryKnownIDs returns the ids that have a history entry, in the visible
+// history or, with archive, also in the archive.
+func (c *Client) HistoryKnownIDs(ctx context.Context, ids []string, archive bool) ([]string, error) {
+	known := []string{}
+	for _, archived := range []bool{false, true} {
+		if archived && !archive {
+			break
+		}
+		history, err := c.HistoryFiltered(ctx, HistoryFilter{IDs: ids, Archived: archived}, len(ids))
+		if err != nil {
+			return nil, err
+		}
+		for _, slot := range history.Slots {
+			if slices.Contains(ids, slot.NZOID) && !slices.Contains(known, slot.NZOID) {
+				known = append(known, slot.NZOID)
+			}
+		}
+	}
+	return known, nil
+}
+
+// DeleteHistory removes items from history. SABnzbd moves them to its archive
+// unless permanent is set, and reports success also for an unknown id; check
+// with HistoryKnownIDs.
+func (c *Client) DeleteHistory(ctx context.Context, ids []string, failed, all, permanent bool) error {
 	params := url.Values{}
 	params.Set("name", "delete")
+	if permanent {
+		params.Set("archive", "0")
+	}
 	switch {
 	case all:
 		params.Set("value", "all")
@@ -631,6 +694,7 @@ func (c *Client) HistoryRetryAll(ctx context.Context) error {
 }
 
 // HistoryMarkCompleted marks history entries as completed and removes incomplete data.
+// SABnzbd reports success also for an unknown id; check with HistoryKnownIDs.
 func (c *Client) HistoryMarkCompleted(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return errors.New("at least one history id required")
@@ -691,9 +755,60 @@ func (c *Client) ConfigGet(ctx context.Context, section, key string) (map[string
 	return resp, nil
 }
 
-// ConfigSet sets configuration values. In a named section SABnzbd creates the
-// item if the name is unknown; use ConfigUpdate to change an existing item.
-func (c *Client) ConfigSet(ctx context.Context, section, name string, values url.Values) error {
+// ConfigMismatch names a key for which SABnzbd stored another value than sabx
+// sent. Stored is set only for a number or a boolean: a string can be a secret.
+type ConfigMismatch struct {
+	Key    string `json:"key"`
+	Stored any    `json:"stored,omitempty"`
+}
+
+func (m ConfigMismatch) String() string {
+	switch stored := m.Stored.(type) {
+	case float64:
+		return fmt.Sprintf("SABnzbd stored %s for %s", strconv.FormatFloat(stored, 'f', -1, 64), m.Key)
+	case bool:
+		return fmt.Sprintf("SABnzbd stored %t for %s", stored, m.Key)
+	default:
+		return "SABnzbd stored another value for " + m.Key
+	}
+}
+
+// storedAsSent reports whether SABnzbd accepted the sent value. SABnzbd changes
+// the form of a string or a list (letter case, separators, slashes), so only
+// letters and digits count there. A password comes back as asterisks.
+func storedAsSent(sent string, stored any) bool {
+	sent = strings.ToLower(strings.TrimSpace(sent))
+	off := slices.Contains([]string{"", "0", "no", "off", "false"}, sent)
+	switch stored := stored.(type) {
+	case bool:
+		return stored != off
+	case float64:
+		number, err := strconv.ParseFloat(sent, 64)
+		return sent == "" || (err == nil && number == stored) || (off && stored == 0)
+	default:
+		text := ""
+		if stored != nil {
+			text = fmt.Sprint(stored)
+		}
+		if text != "" && strings.Trim(text, "*") == "" {
+			return true
+		}
+		plain := func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsLetter(r) || unicode.IsDigit(r) {
+					return unicode.ToLower(r)
+				}
+				return -1
+			}, s)
+		}
+		return plain(sent) == plain(text)
+	}
+}
+
+// ConfigSet sets configuration values and returns the keys for which SABnzbd
+// stored another value. In a named section SABnzbd creates the item if the name
+// is unknown; use ConfigUpdate to change an existing item.
+func (c *Client) ConfigSet(ctx context.Context, section, name string, values url.Values) ([]ConfigMismatch, error) {
 	params := url.Values{}
 	params.Set("section", section)
 	if name != "" {
@@ -704,7 +819,39 @@ func (c *Client) ConfigSet(ctx context.Context, section, name string, values url
 			params.Add(key, v)
 		}
 	}
-	return c.call(ctx, "set_config", params, nil)
+	var resp struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if err := c.call(ctx, "set_config", params, &resp); err != nil {
+		return nil, err
+	}
+
+	// The reply has the stored item: an object, or a list of one in a named section.
+	var stored map[string]any
+	var items []map[string]any
+	if json.Unmarshal(resp.Config[section], &items) == nil && len(items) == 1 {
+		stored = items[0]
+	} else {
+		_ = json.Unmarshal(resp.Config[section], &stored) // without it nothing is compared
+	}
+	sent := values
+	if name == "" {
+		sent = url.Values{values.Get("keyword"): {values.Get("value")}}
+	}
+	var mismatches []ConfigMismatch
+	for _, key := range slices.Sorted(maps.Keys(sent)) {
+		value, ok := stored[key]
+		if !ok || storedAsSent(sent.Get(key), value) {
+			continue
+		}
+		mismatch := ConfigMismatch{Key: key}
+		switch value.(type) {
+		case bool, float64:
+			mismatch.Stored = value
+		}
+		mismatches = append(mismatches, mismatch)
+	}
+	return mismatches, nil
 }
 
 // ConfigDelete removes config entries by keyword (supports named sections).
@@ -767,16 +914,16 @@ func (c *Client) configItem(ctx context.Context, section, name string) (map[stri
 
 // ConfigUpdate changes keys of an existing item in a named section. SABnzbd
 // itself creates an item for an unknown name and ignores an unknown key.
-func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props map[string]string) error {
+func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props map[string]string) ([]ConfigMismatch, error) {
 	item, err := c.configItem(ctx, section, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	itemName := fmt.Sprint(item["name"])
 	// SABnzbd keeps the case of a category in a hand-edited sabnzbd.ini, but an
 	// update looks for the name in lower case and creates it if it is unknown.
 	if section == "categories" && itemName != strings.ToLower(itemName) {
-		return fmt.Errorf("SABnzbd cannot update category %q, because its name is not in lower case; delete it and add it again", itemName)
+		return nil, fmt.Errorf("SABnzbd cannot update category %q, because its name is not in lower case; delete it and add it again", itemName)
 	}
 	// An RSS filter action has parameters that are not feed keys.
 	filterAction := section == "rss" && props["filter_action"] != ""
@@ -785,7 +932,7 @@ func (c *Client) ConfigUpdate(ctx context.Context, section, name string, props m
 	values := url.Values{}
 	for key, val := range props {
 		if _, ok := item[key]; slices.Contains(reserved, key) || (!ok && !filterAction) {
-			return fmt.Errorf("cannot set %q on %s item %q", key, section, name)
+			return nil, fmt.Errorf("cannot set %q on %s item %q", key, section, name)
 		}
 		values.Set(key, val)
 	}
@@ -906,6 +1053,22 @@ func (c *Client) ConfigSetDefault(ctx context.Context, keywords []string) error 
 // ServerControl triggers restart/shutdown.
 func (c *Client) ServerControl(ctx context.Context, mode string) error {
 	return c.call(ctx, mode, nil, nil)
+}
+
+// MaxBandwidth returns the configured maximum bandwidth, or "" for none.
+func (c *Client) MaxBandwidth(ctx context.Context) (string, error) {
+	params := url.Values{}
+	params.Set("section", "misc")
+	params.Set("keyword", "bandwidth_max")
+	var resp struct {
+		Config struct {
+			Misc struct {
+				BandwidthMax string `json:"bandwidth_max"`
+			} `json:"misc"`
+		} `json:"config"`
+	}
+	err := c.call(ctx, "get_config", params, &resp)
+	return resp.Config.Misc.BandwidthMax, err
 }
 
 // SpeedLimit sets the global speed limit.

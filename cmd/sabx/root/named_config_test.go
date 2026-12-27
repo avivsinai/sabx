@@ -174,3 +174,30 @@ func TestNamedConfigCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigSetReportsAValueThatSABnzbdDidNotStore(t *testing.T) {
+	const updated = "Config updated\n"
+	for _, tc := range []struct {
+		set    string
+		stored string // the reply of SABnzbd 5.1.3
+		want   string
+	}{
+		{set: "queue_limit=abc", stored: `{"queue_limit":20}`, want: "SABnzbd stored 20 for queue_limit"},
+		{set: "enable_unrar=yes", stored: `{"enable_unrar":false}`, want: "SABnzbd stored false for enable_unrar"},
+		{set: "nzb_key=new-secret", stored: `{"nzb_key":"old-secret"}`, want: "another value for nzb_key"},
+		// Accepted values that come back in another form.
+		{set: "enable_unrar=1", stored: `{"enable_unrar":true}`, want: updated},
+		{set: "cleanup_list=.nfo, SFV", stored: `{"cleanup_list":["nfo","sfv"]}`, want: updated},
+		{set: "url_base=sab/", stored: `{"url_base":"/sab"}`, want: updated},
+		{set: "email_pwd=new-secret", stored: `{"email_pwd":"**********"}`, want: updated},
+		{set: "fixed_ports=1", stored: `{}`, want: updated}, // not public
+	} {
+		sab := func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"config":{"misc":`+tc.stored+`}}`)
+		}
+		out := runQueueCmd(t, sab, configCmd(), "set", "misc", "--set", tc.set)
+		if !strings.Contains(out, tc.want) || (out == updated) != (tc.want == updated) || strings.Contains(out, "secret") {
+			t.Errorf("--set %s printed %q, want %q and no secret", tc.set, out, tc.want)
+		}
+	}
+}

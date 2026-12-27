@@ -369,7 +369,7 @@ func smokeNamedConfig(run func(args ...string) commandReport, baseURL, apiKey st
 		return fail(err)
 	}
 	server := url.Values{"displayname": {"Sabx Smoke"}, "host": {"old.invalid"}, "enable": {"0"}, "quota": {"10G"}}
-	if err := client.ConfigSet(context.Background(), "servers", "sabx-smoke", server); err != nil {
+	if _, err := client.ConfigSet(context.Background(), "servers", "sabx-smoke", server); err != nil {
 		return fail(err)
 	}
 	defer func() {

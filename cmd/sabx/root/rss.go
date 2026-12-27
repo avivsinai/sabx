@@ -89,10 +89,11 @@ func rssAddCmd() *cobra.Command {
 			}
 			values.Set("enable", boolToFlag(enabled))
 
-			if err := app.Client.ConfigSet(ctx, "rss", name, values); err != nil {
+			mismatches, err := app.Client.ConfigSet(ctx, "rss", name, values)
+			if err != nil {
 				return err
 			}
-			return app.Printer.Print(fmt.Sprintf("RSS feed %s created", name))
+			return app.Printer.Print(configReceipt(fmt.Sprintf("RSS feed %s created", name), mismatches))
 		},
 	}
 
@@ -130,14 +131,15 @@ func rssSetCmd() *cobra.Command {
 				props[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
 			}
 
-			if err := app.Client.ConfigUpdate(ctx, "rss", name, props); err != nil {
+			mismatches, err := app.Client.ConfigUpdate(ctx, "rss", name, props)
+			if err != nil {
 				return err
 			}
 
 			if app.Printer.JSON {
-				return app.Printer.Print(map[string]any{"name": name, "updated": props})
+				return app.Printer.Print(withMismatches(map[string]any{"name": name, "updated": props}, mismatches))
 			}
-			return app.Printer.Print("RSS feed updated")
+			return app.Printer.Print(configReceipt("RSS feed updated", mismatches))
 		},
 	}
 

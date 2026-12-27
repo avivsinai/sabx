@@ -42,7 +42,7 @@ sabx queue item pause <nzo-id>          # Pause specific item
 sabx queue item resume <nzo-id>         # Resume specific item
 sabx queue item delete <nzo-id>         # Delete from queue
 sabx queue item delete <nzo-id> --with-data  # Also delete files
-sabx queue item priority <nzo-id> <-1..2>    # Set priority
+sabx queue item priority <nzo-id> <-1..2>    # Set priority (or low, normal, high, force)
 sabx queue item move <nzo-id> top       # Move to top
 sabx queue item move <nzo-id> bottom    # Move to bottom
 sabx queue item move <nzo-id> up        # Move up one position
@@ -83,17 +83,23 @@ sabx queue complete-action none          # Clear completion action
 ## History Commands
 
 ```bash
-sabx history list                 # Recent history
+sabx history list                 # Newest entries (10 by default; says if there are more)
 sabx history list --limit 50      # More items
 sabx history list --failed        # Failed only, with the failure reason
 sabx history list --completed     # Completed only
 sabx history retry <nzo-id>       # Retry failed download
 sabx history retry --all          # Retry all failed
-sabx history delete <nzo-id>      # Delete from history
-sabx history delete --all         # Delete entire history
-sabx history delete --failed      # Delete only failed items
+sabx history delete <nzo-id>      # Remove from the visible history; SABnzbd archives it
+sabx history delete --all         # Remove all completed and failed items
+sabx history delete --failed      # Remove only failed items
+sabx history delete <nzo-id> --permanent  # Delete for good, also from the archive
+sabx history delete --all --permanent     # Same for all completed and failed items
 sabx history mark-completed <nzo-id>  # Mark as completed
 ```
+
+`delete` and `mark-completed` exit 1 for an unknown ID, but still change the
+other IDs. An archived entry keeps its full source URL, which can hold the API
+key of the indexer.
 
 ## Status & Diagnostics
 
@@ -125,10 +131,10 @@ sabx doctor                       # Connectivity & health checks; exits 1 if one
 sabx speed status                 # Current speed and limits
 sabx speed status --json          # For scripting (limit_kbps is empty for no limit)
 sabx speed limit --rate <value>   # Set speed limit
-sabx speed limit --rate 50%       # Percentage of max
-sabx speed limit --rate 800K      # Kilobytes per second
-sabx speed limit --rate 4M        # Megabytes per second
-sabx speed limit --rate 4MB/s     # Alternative format
+sabx speed limit --rate 50%       # Whole percentage; needs bandwidth_max in SABnzbd
+sabx speed limit --rate 800K      # 800 x 1024 bytes per second (K, M, G as in SABnzbd)
+sabx speed limit --rate 4MB/s     # 4,000,000 bytes per second
+sabx speed limit --rate 4MiB/s    # 4 x 1024 x 1024 bytes per second (same as 4M)
 sabx speed limit --rate 10Mbps    # Megabits per second
 sabx speed limit --none           # Remove limit
 ```
@@ -185,7 +191,7 @@ sabx config get <section>         # Get config section
 sabx config get misc              # General settings
 sabx config get servers           # Server configs
 sabx config get <section> --key <keyword>  # Get specific key
-sabx config set <section> --set key=value
+sabx config set <section> --set key=value   # On/off settings: use 1 or 0
 
 # servers, rss, categories and sorters hold named items: --name is required and
 # must be an existing item. sabx cannot add a server.
@@ -204,6 +210,10 @@ sabx config purge-logs            # Purge log files
 sabx config reset-default <key>   # Reset to default
 sabx config set-pause <minutes>   # Set auto-resume timer
 ```
+
+SABnzbd can store another value than the one you set, for example the default for
+an invalid number. `config set`, `categories` and `rss` then exit 0 but name the
+key in the output (`not_stored_as_sent` with `--json`).
 
 ## Filesystem & Watched Folders
 
