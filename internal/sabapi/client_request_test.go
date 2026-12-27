@@ -959,7 +959,7 @@ func TestDeleteHistoryAll(t *testing.T) {
 	client, queries := newTestClient(t)
 	ctx := context.Background()
 
-	if err := client.DeleteHistory(ctx, nil, false, true); err != nil {
+	if err := client.DeleteHistory(ctx, nil, false, true, false); err != nil {
 		t.Fatalf("DeleteHistory returned error: %v", err)
 	}
 	q := requireQuery(t, queries)

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `queue item priority <id> -1` sets the priority to low. Before, it failed with "unknown shorthand flag", and only `-- -1` worked. The command also accepts `low`, `normal`, `high` and `force`.
 - `speed limit --rate` sets the exact rate. Before, `MB/s`, `MiB/s` and `Mbps` gave a limit that was up to 5% too high. `800K` and `4M` do not change: these units are multiples of 1024, as in SABnzbd. In `--json`, `value` is now the rate in bytes per second.
 - `speed limit --rate 50%` fails if SABnzbd has no maximum bandwidth, and tells you how to set one. Before, it printed success, but SABnzbd set no limit. A percentage must be a whole number from 1 to 100: SABnzbd reads 33.3% as no limit. The output and the `value` in `--json` now show the percent sign.
+- `history list --completed` finds all completed entries. Before, it looked only at the newest 10 entries, so it could say "0 history entries" although there were some.
+- `history list` tells you when SABnzbd has more entries, for example "10 of 23 history entries". With `--json`, this note goes to stderr. Before, the list stopped at 10 entries without a note.
+- `history delete` and `history mark-completed` exit 1 for an unknown ID and name it. The known IDs are still changed, and the output lists only those. Before, both printed success for any ID.
+- `history delete` says that SABnzbd can keep a deleted entry, with its full URL, in its archive. The new flag `--permanent` deletes it there too. Before, the help said "Delete entire history", and sabx had no way to empty the archive.
 
 ## [0.2.1] - 2026-12-26
 ### Fixed

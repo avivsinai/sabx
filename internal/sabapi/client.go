@@ -555,14 +555,36 @@ func (c *Client) QueueSort(ctx context.Context, sortCrit, direction string) erro
 	return c.QueueAction(ctx, "sort", params)
 }
 
-// History fetches SAB history. It drops the "Source" stage: for a job added by
+// HistoryFilter selects history entries. SABnzbd applies it before the limit.
+type HistoryFilter struct {
+	Failed    bool
+	Completed bool // SABnzbd before 4.2 ignores this
+	Archived  bool // the archive instead of the visible history
+	IDs       []string
+}
+
+// History fetches SAB history, see HistoryFiltered.
+func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
+	return c.HistoryFiltered(ctx, HistoryFilter{Failed: failed}, limit)
+}
+
+// HistoryFiltered fetches the history entries that match filter. It drops the "Source" stage: for a job added by
 // URL that stage is the full URL, which usually holds the indexer's API key.
 // The names get redactJobURL and the failure messages redactMessageURLs for the
 // same reason.
-func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryResponse, error) {
+func (c *Client) HistoryFiltered(ctx context.Context, filter HistoryFilter, limit int) (*HistoryResponse, error) {
 	params := url.Values{}
-	if failed {
+	if filter.Failed {
 		params.Set("failed_only", "1")
+	}
+	if filter.Completed {
+		params.Set("status", "Completed")
+	}
+	if filter.Archived {
+		params.Set("archive", "1")
+	}
+	if len(filter.IDs) > 0 {
+		params.Set("nzo_ids", strings.Join(filter.IDs, ","))
 	}
 	if limit > 0 {
 		params.Set("limit", fmt.Sprintf("%d", limit))
@@ -584,6 +606,9 @@ func (c *Client) History(ctx context.Context, failed bool, limit int) (*HistoryR
 // HistoryResponse wraps history items.
 type HistoryResponse struct {
 	Slots []HistorySlot `json:"slots"`
+	// Total counts all matching entries. Without a limit SABnzbd sends only
+	// history_limit of them, 10 by default.
+	Total int `json:"noofslots"`
 }
 
 // HistoryEnvelope decodes the outer container.
@@ -610,10 +635,36 @@ type HistorySlot struct {
 	Storage     string         `json:"storage"`
 }
 
-// DeleteHistory removes items from history.
-func (c *Client) DeleteHistory(ctx context.Context, ids []string, failed, all bool) error {
+// HistoryKnownIDs returns the ids that have a history entry, in the visible
+// history or, with archive, also in the archive.
+func (c *Client) HistoryKnownIDs(ctx context.Context, ids []string, archive bool) ([]string, error) {
+	known := []string{}
+	for _, archived := range []bool{false, true} {
+		if archived && !archive {
+			break
+		}
+		history, err := c.HistoryFiltered(ctx, HistoryFilter{IDs: ids, Archived: archived}, len(ids))
+		if err != nil {
+			return nil, err
+		}
+		for _, slot := range history.Slots {
+			if slices.Contains(ids, slot.NZOID) && !slices.Contains(known, slot.NZOID) {
+				known = append(known, slot.NZOID)
+			}
+		}
+	}
+	return known, nil
+}
+
+// DeleteHistory removes items from history. SABnzbd moves them to its archive
+// unless permanent is set, and reports success also for an unknown id; check
+// with HistoryKnownIDs.
+func (c *Client) DeleteHistory(ctx context.Context, ids []string, failed, all, permanent bool) error {
 	params := url.Values{}
 	params.Set("name", "delete")
+	if permanent {
+		params.Set("archive", "0")
+	}
 	switch {
 	case all:
 		params.Set("value", "all")
@@ -641,6 +692,7 @@ func (c *Client) HistoryRetryAll(ctx context.Context) error {
 }
 
 // HistoryMarkCompleted marks history entries as completed and removes incomplete data.
+// SABnzbd reports success also for an unknown id; check with HistoryKnownIDs.
 func (c *Client) HistoryMarkCompleted(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return errors.New("at least one history id required")

@@ -83,17 +83,23 @@ sabx queue complete-action none          # Clear completion action
 ## History Commands
 
 ```bash
-sabx history list                 # Recent history
+sabx history list                 # Newest entries (10 by default; says if there are more)
 sabx history list --limit 50      # More items
 sabx history list --failed        # Failed only, with the failure reason
 sabx history list --completed     # Completed only
 sabx history retry <nzo-id>       # Retry failed download
 sabx history retry --all          # Retry all failed
-sabx history delete <nzo-id>      # Delete from history
-sabx history delete --all         # Delete entire history
-sabx history delete --failed      # Delete only failed items
+sabx history delete <nzo-id>      # Remove from the visible history; SABnzbd archives it
+sabx history delete --all         # Remove all completed and failed items
+sabx history delete --failed      # Remove only failed items
+sabx history delete <nzo-id> --permanent  # Delete for good, also from the archive
+sabx history delete --all --permanent     # Same for all completed and failed items
 sabx history mark-completed <nzo-id>  # Mark as completed
 ```
+
+`delete` and `mark-completed` exit 1 for an unknown ID, but still change the
+other IDs. An archived entry keeps its full source URL, which can hold the API
+key of the indexer.
 
 ## Status & Diagnostics
 
