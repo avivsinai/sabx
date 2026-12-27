@@ -1,6 +1,7 @@
 # Build artifacts
 /bin/
 /dist/
+/sabx
 *.log
 
 # Go modules
