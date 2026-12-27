@@ -42,7 +42,7 @@ sabx queue item pause <nzo-id>          # Pause specific item
 sabx queue item resume <nzo-id>         # Resume specific item
 sabx queue item delete <nzo-id>         # Delete from queue
 sabx queue item delete <nzo-id> --with-data  # Also delete files
-sabx queue item priority <nzo-id> <-1..2>    # Set priority
+sabx queue item priority <nzo-id> <-1..2>    # Set priority (or low, normal, high, force)
 sabx queue item move <nzo-id> top       # Move to top
 sabx queue item move <nzo-id> bottom    # Move to bottom
 sabx queue item move <nzo-id> up        # Move up one position

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- `queue list` and `status` show the downloaded MB in the `Done/Left` column. Before, they showed the total size there, so a new job looked complete.
+- `queue item priority <id> -1` sets the priority to low. Before, it failed with "unknown shorthand flag", and only `-- -1` worked. The command also accepts `low`, `normal`, `high` and `force`.
 
 ## [0.2.1] - 2026-12-26
 ### Fixed

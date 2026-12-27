@@ -290,6 +290,16 @@ type QueueSlot struct {
 	TimeLeft   string `json:"timeleft"`
 }
 
+// DoneAndLeft renders the downloaded and the remaining MB. MB is the total.
+func (s QueueSlot) DoneAndLeft() string {
+	total, err := strconv.ParseFloat(s.MB, 64)
+	left, leftErr := strconv.ParseFloat(s.MBLeft, 64)
+	if err != nil || leftErr != nil {
+		return "-/" + s.MBLeft
+	}
+	return fmt.Sprintf("%.2f/%s", total-left, s.MBLeft)
+}
+
 // QueueAction executes queue-affecting commands.
 func (c *Client) QueueAction(ctx context.Context, name string, extra url.Values) error {
 	params := url.Values{}
