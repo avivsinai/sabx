@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - `queue list` and `status` show the downloaded MB in the `Done/Left` column. Before, they showed the total size there, so a new job looked complete.
 - `queue item priority <id> -1` sets the priority to low. Before, it failed with "unknown shorthand flag", and only `-- -1` worked. The command also accepts `low`, `normal`, `high` and `force`.
+- `speed limit --rate` sets the exact rate. Before, `MB/s`, `MiB/s` and `Mbps` gave a limit that was up to 5% too high. `800K` and `4M` do not change: these units are multiples of 1024, as in SABnzbd. In `--json`, `value` is now the rate in bytes per second.
+- `speed limit --rate 50%` fails if SABnzbd has no maximum bandwidth, and tells you how to set one. Before, it printed success, but SABnzbd set no limit. A percentage must be a whole number from 1 to 100: SABnzbd reads 33.3% as no limit. The output and the `value` in `--json` now show the percent sign.
 
 ## [0.2.1] - 2026-12-26
 ### Fixed

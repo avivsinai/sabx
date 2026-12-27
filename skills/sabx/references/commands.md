@@ -125,10 +125,10 @@ sabx doctor                       # Connectivity & health checks; exits 1 if one
 sabx speed status                 # Current speed and limits
 sabx speed status --json          # For scripting (limit_kbps is empty for no limit)
 sabx speed limit --rate <value>   # Set speed limit
-sabx speed limit --rate 50%       # Percentage of max
-sabx speed limit --rate 800K      # Kilobytes per second
-sabx speed limit --rate 4M        # Megabytes per second
-sabx speed limit --rate 4MB/s     # Alternative format
+sabx speed limit --rate 50%       # Whole percentage; needs bandwidth_max in SABnzbd
+sabx speed limit --rate 800K      # 800 x 1024 bytes per second (K, M, G as in SABnzbd)
+sabx speed limit --rate 4MB/s     # 4,000,000 bytes per second
+sabx speed limit --rate 4MiB/s    # 4 x 1024 x 1024 bytes per second (same as 4M)
 sabx speed limit --rate 10Mbps    # Megabits per second
 sabx speed limit --none           # Remove limit
 ```

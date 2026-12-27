@@ -918,6 +918,22 @@ func (c *Client) ServerControl(ctx context.Context, mode string) error {
 	return c.call(ctx, mode, nil, nil)
 }
 
+// MaxBandwidth returns the configured maximum bandwidth, or "" for none.
+func (c *Client) MaxBandwidth(ctx context.Context) (string, error) {
+	params := url.Values{}
+	params.Set("section", "misc")
+	params.Set("keyword", "bandwidth_max")
+	var resp struct {
+		Config struct {
+			Misc struct {
+				BandwidthMax string `json:"bandwidth_max"`
+			} `json:"misc"`
+		} `json:"config"`
+	}
+	err := c.call(ctx, "get_config", params, &resp)
+	return resp.Config.Misc.BandwidthMax, err
+}
+
 // SpeedLimit sets the global speed limit.
 func (c *Client) SpeedLimit(ctx context.Context, normalizedValue *string) error {
 	params := url.Values{}

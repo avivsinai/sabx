@@ -62,7 +62,7 @@ func speedLimitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "limit",
 		Short: jsonShort("Set the global speed limit"),
-		Long:  appendJSONLong("Configure SABnzbd's global speed limit or remove it entirely."),
+		Long:  appendJSONLong("Configure SABnzbd's global speed limit or remove it entirely. K, M and G are multiples of 1024, as in SABnzbd; KB, MB and GB are multiples of 1000, and KiB, MiB and GiB of 1024. A percentage needs a maximum bandwidth in SABnzbd (bandwidth_max)."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if remove {
 				if cmd.Flags().Changed("rate") {
@@ -93,13 +93,28 @@ func speedLimitCmd() *cobra.Command {
 				return err
 			}
 
+			isPercentage := strings.HasSuffix(normalized, "%")
+			if isPercentage {
+				// SABnzbd accepts a percentage without a maximum, but sets no limit.
+				maximum, err := app.Client.MaxBandwidth(ctx)
+				if err != nil {
+					return fmt.Errorf("read the maximum bandwidth, which a percentage needs: %w", err)
+				}
+				if !strings.ContainsAny(maximum, "123456789") {
+					return errors.New("SABnzbd has no maximum bandwidth, so a percentage has no effect; set one with 'sabx config set misc --set bandwidth_max=10M', or use an absolute rate such as --rate 4MB/s")
+				}
+			}
+
 			if err := app.Client.SpeedLimit(ctx, &normalized); err != nil {
 				return err
 			}
 			if app.Printer.JSON {
 				return app.Printer.Print(map[string]any{"value": normalized, "input": rate})
 			}
-			return app.Printer.Print(fmt.Sprintf("Speed limit set to %s", normalized))
+			if isPercentage {
+				return app.Printer.Print("Speed limit set to " + normalized)
+			}
+			return app.Printer.Print(fmt.Sprintf("Speed limit set to %s bytes/s", normalized))
 		},
 	}
 	cmd.Flags().StringVar(&rate, "rate", "", "Limit rate (examples: 50%, 800K, 4M, 4MB/s, 10Mbps)")
@@ -107,6 +122,8 @@ func speedLimitCmd() *cobra.Command {
 	return cmd
 }
 
+// normalizeSpeedLimitInput returns a whole percentage such as "50%", or bytes
+// per second without a unit, which SABnzbd reads without rounding.
 func normalizeSpeedLimitInput(raw string) (string, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
@@ -117,14 +134,12 @@ func normalizeSpeedLimitInput(raw string) (string, error) {
 		if number == "" {
 			return "", errors.New("invalid percentage value")
 		}
-		percent, err := strconv.ParseFloat(number, 64)
-		if err != nil {
-			return "", fmt.Errorf("invalid percentage %q: %w", raw, err)
+		// SABnzbd reads a fraction as 0, which removes the limit.
+		percent, err := strconv.Atoi(number)
+		if err != nil || percent < 1 || percent > 100 {
+			return "", fmt.Errorf("invalid percentage %q: use a whole number from 1 to 100, or --none to remove the limit", raw)
 		}
-		if percent < 0 {
-			return "", errors.New("percentage must be non-negative")
-		}
-		return formatFloat(percent), nil
+		return fmt.Sprintf("%d%%", percent), nil
 	}
 
 	compact := strings.ReplaceAll(value, " ", "")
@@ -145,8 +160,11 @@ func normalizeSpeedLimitInput(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	kiloPerSecond := bytesPerSecond / 1000
-	return formatAbsoluteRate(kiloPerSecond), nil
+	// SABnzbd reads a number up to 100 as a percentage.
+	if bytesPerSecond < 101 {
+		return "", fmt.Errorf("rate %q is too low: the minimum is 101 bytes per second", raw)
+	}
+	return strconv.FormatFloat(bytesPerSecond, 'f', 0, 64), nil
 }
 
 func splitRate(input string) (string, string) {
@@ -188,6 +206,8 @@ func resolveBytesPerSecond(value float64, unit string) (float64, error) {
 		base = "kb"
 	case strings.HasPrefix(base, "ki"):
 		base = "kib"
+	case base == "k":
+		base = "kib" // the notation of SABnzbd
 	case strings.HasPrefix(base, "k"):
 		base = "kb"
 	case strings.HasPrefix(base, "mib"):
@@ -196,6 +216,8 @@ func resolveBytesPerSecond(value float64, unit string) (float64, error) {
 		base = "mb"
 	case strings.HasPrefix(base, "mi"):
 		base = "mib"
+	case base == "m":
+		base = "mib"
 	case strings.HasPrefix(base, "m"):
 		base = "mb"
 	case strings.HasPrefix(base, "gib"):
@@ -203,6 +225,8 @@ func resolveBytesPerSecond(value float64, unit string) (float64, error) {
 	case strings.HasPrefix(base, "gb"):
 		base = "gb"
 	case strings.HasPrefix(base, "gi"):
+		base = "gib"
+	case base == "g":
 		base = "gib"
 	case strings.HasPrefix(base, "g"):
 		base = "gb"
@@ -261,13 +285,6 @@ func bitsToBytesPerSecond(value float64, base string) float64 {
 	}
 	bitsPerSecond := value * multiplier
 	return bitsPerSecond / 8
-}
-
-func formatAbsoluteRate(kiloPerSecond float64) string {
-	if kiloPerSecond >= 1000 {
-		return formatFloat(kiloPerSecond/1000) + "M"
-	}
-	return formatFloat(kiloPerSecond) + "K"
 }
 
 func formatFloat(v float64) string {
