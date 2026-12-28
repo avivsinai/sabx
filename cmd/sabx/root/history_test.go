@@ -161,3 +161,26 @@ func TestHistoryDeleteSaysWhatStaysInTheArchive(t *testing.T) {
 		t.Errorf("delete --permanent printed %q and left f0 as %q", out, state["f0"])
 	}
 }
+
+func TestHistoryDeleteRefusesAnIDWithAll(t *testing.T) {
+	for _, flag := range []string{"--all", "--failed"} {
+		sab := func(http.ResponseWriter, *http.Request) { t.Errorf("%s with an id sent a request", flag) }
+		if _, err := runCmd(t, sab, historyCmd(), "delete", "f0", flag); err == nil {
+			t.Errorf("delete f0 %s succeeded", flag)
+		}
+	}
+}
+
+func TestHistoryDeleteFindsAnOldEntryWithoutTheIDFilter(t *testing.T) {
+	sab, _ := newSABHistory()
+	old := func(w http.ResponseWriter, r *http.Request) { // SABnzbd before 3.2.0
+		q := r.URL.Query()
+		q.Del("nzo_ids")
+		r.URL.RawQuery = q.Encode()
+		sab(w, r)
+	}
+	out, err := runCmd(t, old, historyCmd(), "delete", "c1", "nope")
+	if !strings.HasPrefix(out, "Deleted c1 from") || err == nil || !strings.HasSuffix(err.Error(), ": nope") {
+		t.Errorf("delete c1 nope printed %q, error %v", out, err)
+	}
+}

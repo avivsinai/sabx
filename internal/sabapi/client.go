@@ -62,6 +62,16 @@ func redactAPIKeyError(err error, apiKey string) error {
 	return apiKeyRedactedError{err: err, apiKey: apiKey}
 }
 
+// withoutQuery removes the query from the URL in a request error. It holds the
+// values that the user sent, for example a news server password.
+func withoutQuery(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		urlErr.URL, _, _ = strings.Cut(urlErr.URL, "?")
+	}
+	return err
+}
+
 // Option configures the Client.
 type Option func(*Client)
 
@@ -108,12 +118,12 @@ func (c *Client) do(ctx context.Context, mode string, params url.Values) (*http.
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, redactAPIKeyError(err, c.apiKey)
+		return nil, redactAPIKeyError(withoutQuery(err), c.apiKey)
 	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, redactAPIKeyError(err, c.apiKey)
+		return nil, redactAPIKeyError(withoutQuery(err), c.apiKey)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -638,7 +648,8 @@ type HistorySlot struct {
 }
 
 // HistoryKnownIDs returns the ids that have a history entry, in the visible
-// history or, with archive, also in the archive.
+// history or, with archive, also in the archive. SABnzbd before 3.2.0 ignores
+// the id filter and sends other entries; then the full history is searched.
 func (c *Client) HistoryKnownIDs(ctx context.Context, ids []string, archive bool) ([]string, error) {
 	known := []string{}
 	for _, archived := range []bool{false, true} {
@@ -648,6 +659,11 @@ func (c *Client) HistoryKnownIDs(ctx context.Context, ids []string, archive bool
 		history, err := c.HistoryFiltered(ctx, HistoryFilter{IDs: ids, Archived: archived}, len(ids))
 		if err != nil {
 			return nil, err
+		}
+		if slices.ContainsFunc(history.Slots, func(s HistorySlot) bool { return !slices.Contains(ids, s.NZOID) }) {
+			if history, err = c.HistoryFiltered(ctx, HistoryFilter{Archived: archived}, history.Total); err != nil {
+				return nil, err
+			}
 		}
 		for _, slot := range history.Slots {
 			if slices.Contains(ids, slot.NZOID) && !slices.Contains(known, slot.NZOID) {

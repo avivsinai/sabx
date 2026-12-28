@@ -3,7 +3,9 @@ package root
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -137,7 +139,7 @@ func rssSetCmd() *cobra.Command {
 			}
 
 			if app.Printer.JSON {
-				return app.Printer.Print(withMismatches(map[string]any{"name": name, "updated": props}, mismatches))
+				return app.Printer.Print(withMismatches(map[string]any{"name": name, "updated": slices.Sorted(maps.Keys(props))}, mismatches))
 			}
 			return app.Printer.Print(configReceipt("RSS feed updated", mismatches))
 		},

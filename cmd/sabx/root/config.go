@@ -84,6 +84,7 @@ func configSetCmd() *cobra.Command {
 			defer cancel()
 
 			props := map[string]string{}
+			keys := []string{} // the output has no values: they can be secrets
 			var mismatches []sabapi.ConfigMismatch
 			for _, entry := range entries {
 				parts := strings.SplitN(entry, "=", 2)
@@ -95,6 +96,7 @@ func configSetCmd() *cobra.Command {
 				if key == "" {
 					return fmt.Errorf("invalid key in --set entry %q", entry)
 				}
+				keys = append(keys, key)
 				if name != "" {
 					props[key] = val
 					continue
@@ -115,7 +117,7 @@ func configSetCmd() *cobra.Command {
 			}
 
 			if app.Printer.JSON {
-				payload := map[string]any{"section": section, "name": name, "applied": entries}
+				payload := map[string]any{"section": section, "name": name, "applied": keys}
 				return app.Printer.Print(withMismatches(payload, mismatches))
 			}
 			return app.Printer.Print(configReceipt("Config updated", mismatches))
