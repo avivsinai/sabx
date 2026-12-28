@@ -6,11 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-28
 ### Fixed
 - `history delete <id> --all` and `history delete <id> --failed` now fail. Before, they ignored the ID and deleted all entries.
 - `history delete` and `history mark-completed` find older entries on SABnzbd before 3.2.0. Before, they said "not in the history" for an entry that was there.
 - `config set --json` and `rss set --json` show the names of the changed keys in `applied` and `updated`, without the values, because a value can be a password or an indexer key.
 - A connection error shows the server address without the request parameters. They can hold a password.
+
 
 ## [0.3.0] - 2026-12-27
 ### Fixed

@@ -1,6 +1,6 @@
 {
   "name": "sabx",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SABnzbd CLI - control downloads, queues, RSS feeds, and automation via terminal",
   "author": {
     "name": "Aviv Sinai",
