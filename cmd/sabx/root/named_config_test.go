@@ -201,3 +201,36 @@ func TestConfigSetReportsAValueThatSABnzbdDidNotStore(t *testing.T) {
 		}
 	}
 }
+
+func TestSetJSONHasNoValues(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := `{"config":{"misc":{}}}`
+		if r.URL.Query().Get("section") == "rss" {
+			reply = `{"config":{"rss":[{"name":"feed","uri":["https://indexer.example/rss?r=typed-secret"]}]}}`
+		}
+		_, _ = io.WriteString(w, reply)
+	}))
+	defer server.Close()
+	client, err := sabapi.NewClient(server.URL, "apikey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		{configCmd(), []string{"set", "misc", "--set", "email_pwd=typed-secret"}},
+		{rssCmd(), []string{"set", "feed", "--set", "uri=https://indexer.example/rss?r=typed-secret"}},
+	} {
+		var out bytes.Buffer
+		tc.cmd.SetArgs(tc.args)
+		app := &cobraext.App{Client: client, Printer: &output.Printer{JSON: true, Out: &out, Err: io.Discard}}
+		if err := tc.cmd.ExecuteContext(cobraext.WithApp(context.Background(), app)); err != nil {
+			t.Fatal(err)
+		}
+		key, _, _ := strings.Cut(tc.args[3], "=")
+		if got := out.String(); strings.Contains(got, "typed-secret") || !strings.Contains(got, `"`+key+`"`) {
+			t.Errorf("%s set printed %s, want the key %s without its value", tc.cmd.Name(), got, key)
+		}
+	}
+}

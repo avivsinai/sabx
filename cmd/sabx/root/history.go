@@ -117,6 +117,9 @@ func historyDeleteCmd() *cobra.Command {
 		Long:  appendJSONLong("Removes entries from the visible history. SABnzbd keeps them, with the full source URL, in its archive, unless its disable_archive setting is on or the job is still in post-processing. Use --permanent to delete them for good; it also deletes entries that are already in the archive. An unknown ID exits 1; the other IDs are still deleted."),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if deleteAll || deleteFailed {
+				if len(args) > 0 {
+					return errors.New("give nzo-ids or --all/--failed, not both")
+				}
 				return nil
 			}
 			if len(args) == 0 {

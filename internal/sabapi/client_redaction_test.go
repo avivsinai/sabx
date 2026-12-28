@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,18 @@ func TestMessagesHideIndexerKeys(t *testing.T) {
 		if got := history.Slots[0].FailMessage; got != want {
 			t.Errorf("failure message = %q, want %q", got, want)
 		}
+	}
+}
+
+func TestConnectionErrorHidesTheSentValues(t *testing.T) {
+	server := httptest.NewServer(nil)
+	server.Close()
+	client, err := NewClient(server.URL, "apikey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.ConfigSet(context.Background(), "misc", "", url.Values{"keyword": {"email_pwd"}, "value": {"typed-secret"}})
+	if err == nil || strings.Contains(err.Error(), "typed-secret") || !strings.Contains(err.Error(), server.URL) {
+		t.Errorf("error = %v, want the server address and not the value", err)
 	}
 }
